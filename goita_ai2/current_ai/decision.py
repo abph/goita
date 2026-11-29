@@ -2553,6 +2553,10 @@ class DecisionMixin:
             state.phase == "receive"
             and self._adjust_same_piece_receive_scores(state, player, scored_actions)
         )
+        shi_reserve_signal = (
+            state.phase == "attack"
+            and self._adjust_second_attack_signal_scores(state, player, scored_actions)
+        )
         best_action = max(scored_actions, key=lambda item: item["score"])["action"]
 
         self.last_attack_candidate_scores = scored_actions
@@ -2600,6 +2604,8 @@ class DecisionMixin:
                 ) <= 0
             ):
                 score_fallback_detail = "attack_avoid_enemy_used_piece"
+        if shi_reserve_signal and best_action[2] == "1":
+            score_fallback_detail = "attack_second_shi_show_remaining_reserve"
 
         replan = (
             tr.get("last_special_attack_sequence_replan")
@@ -2682,4 +2688,7 @@ class DecisionMixin:
         return best_action
 
     def _adjust_same_piece_receive_scores(self, state, player, scored_actions) -> bool:
+        return False
+
+    def _adjust_second_attack_signal_scores(self, state, player, scored_actions) -> bool:
         return False

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 import backend.app as app_module
 from goita_ai2.rule_based import RuleBasedAgent as CurrentRuleBasedAgent
 from goita_ai2.rule_based_beginner_upper import RuleBasedAgent as BeginnerUpperRuleBasedAgent
@@ -13,6 +15,84 @@ from goita_ai2.experimental_ai2 import RuleBasedAgent as ExperimentalAI2RuleBase
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def manual_opening_report_game(monkeypatch):
+    hands = {seat: list(hand) for seat, hand in {
+        "A": "11233557", "B": "11123578", "C": "12234459", "D": "14461161",
+    }.items()}
+    monkeypatch.setattr(app_module, "create_hands_for_deal_mode", lambda *args, **kwargs: hands)
+    monkeypatch.setattr(app_module, "_schedule_ai_background_search", lambda *args: None)
+    game = app_module._create_game_obj(dealer="B", ai_profile="experimental_ai2")
+    for agent in game["agents"].values():
+        agent.TIME_SEARCH_ENABLED = False
+        agent._relative_hand_rank_table = {}
+    return game
+
+
+def test_ai2_records_the_dealt_hand_after_a_manual_dealer_opening(manual_opening_report_game):
+    game = manual_opening_report_game
+    state = game["state"]
+    app_module._vrc_solo_apply_action(game, "B", ("attack_after_block", "1", "7"))
+
+    assert state.hands["B"].count("1") == 2
+    for seat, agent in game["agents"].items():
+        assert agent._get_my_initial_hand(state) == game["init_hands"][seat]
+        assert agent._get_my_initial_hand(state) is not game["init_hands"][seat]
+    assert game["agents"]["B"]._track[id(state)]["my_init_count"]["1"] == 3
+
+
+@pytest.mark.parametrize("risk,attack,detail", [
+    (False, "1", "attack_second_shi_show_remaining_reserve"),
+    (True, "2", "attack_avoid_enemy_piece_count"),
+])
+def test_ai2_second_attack_prefers_a_real_shi_reserve_in_safe_mode(manual_opening_report_game, risk, attack, detail):
+    game = manual_opening_report_game
+    game["debug_final_shi_risk"] = risk
+    history = (
+        ("B", ("attack_after_block", "1", "7")),
+        ("C", ("pass", None, None)), ("D", ("pass", None, None)),
+        ("A", ("receive", "7", None)), ("A", ("attack", None, "3")),
+        ("B", ("pass", None, None)), ("C", ("pass", None, None)), ("D", ("pass", None, None)),
+        ("A", ("attack_after_block", "1", "5")),
+    )
+    for seat, action in history:
+        app_module._vrc_solo_apply_action(game, seat, action)
+    app_module._apply_agent_turn(game, "B")
+    assert game["log"][-1].startswith("B: receive 5 ")
+    receive_detail = "enemy_later_receive" if risk else "receive_late_same_piece_preserve_royal"
+    assert f"[AI:score_fallback/{receive_detail}]" in game["log"][-1]
+    app_module._apply_agent_turn(game, "B")
+    assert game["log"][-1].startswith(f"B: attack {attack} ")
+    assert f"[AI:score_fallback/{detail}]" in game["log"][-1]
+    assert game["state"].hands["B"].count("1") == (2 if risk else 1)
+
+
+@pytest.mark.parametrize("lance_score,planned_lance,shi_block,expected_shi_score", [
+    (100.0, False, "3", 150.0),
+    (100.0, False, "1", 90.0),  # no shi left after both actions
+    (100.0, True, "3", 90.0),
+    (1e8 + 40, False, "3", 90.0),
+])
+def test_ai2_second_attack_signal_keeps_concrete_lance_routes(
+    manual_opening_report_game, lance_score, planned_lance, shi_block, expected_shi_score,
+):
+    game = manual_opening_report_game
+    state = game["state"]
+    app_module._vrc_solo_apply_action(game, "B", ("attack_after_block", "1", "7"))
+    for seat in ("C", "D", "A"):
+        app_module._vrc_solo_apply_action(game, seat, ("pass", None, None))
+    agent = game["agents"]["B"]
+    if planned_lance:
+        agent._track[id(state)]["planned_attack_intent"] = {
+            "attack_piece": "2", "success_condition": {"partner_receives": True},
+        }
+    rows = [{"action": ("attack_after_block", "3", "2"), "score": lance_score},
+            {"action": ("attack_after_block", shi_block, "1"), "score": 90.0}]
+    agent._adjust_second_attack_signal_scores(state, "B", rows)
+    assert rows[0]["score"] == lance_score
+    assert rows[1]["score"] == expected_shi_score
 
 
 def test_public_eight_card_receive_proof_is_exported_without_attack_alternatives():

@@ -7744,6 +7744,11 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
 });
 
 function localizeGameLogAiDetail(detail, language) {
+    if(detail === "attack_second_shi_show_remaining_reserve") {
+        if(language === "en") return "Attack with shi to signal a three-shi start, keeping a shi in reserve for the partner.";
+        if(language === "zh") return "用し进攻，向搭档传达起手有三枚し，并留下一枚し。";
+        return "しで攻めて相方に初期3しを示し、次に使えるしを手元に残す。";
+    }
     if(detail === "receive_late_same_piece_preserve_royal") {
         if(language === "en") return "Receive with the matching piece to keep a royal for future defense.";
         if(language === "zh") return "用同种棋子接牌，保留王或玉以备之后防守。";

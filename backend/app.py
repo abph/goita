@@ -1581,6 +1581,23 @@ def _create_agents(ai_profile: Optional[str]) -> Dict[str, Any]:
     return agents
 
 
+def _remember_ai2_dealt_hand(game, seat: str, agent) -> None:
+    if isinstance(agent, ExperimentalAI2RuleBasedAgent):
+        hand = game.get("init_hands", {}).get(seat)
+        if hand is not None and len(hand) == 8:
+            agent.remember_dealt_hand(game["state"], hand)
+
+
+def _notify_game_public_action(game, player, action) -> None:
+    """Seed each AI2 seat from the deal before post-move tracking starts."""
+    agents = game["agents"]
+    state = game["state"]
+    for seat, agent in agents.items():
+        _remember_ai2_dealt_hand(game, seat, agent)
+    _notify_public(agents, state, player, action)
+    _notify_public(game.get("beginner_support_agents", {}), state, player, action)
+
+
 def _seat_set(value: Any) -> Set[str]:
     if isinstance(value, dict):
         src = value.keys()
@@ -4889,13 +4906,7 @@ def _create_practice_replay_game(
                 _format_action(actor, action) + (" (hidden)" if hidden_receive else "")
             )
             replay["kifu_moves"].append(copy.deepcopy(row))
-            _notify_public(replay["agents"], replay["state"], actor, action)
-            _notify_public(
-                replay.get("beginner_support_agents", {}),
-                replay["state"],
-                actor,
-                action,
-            )
+            _notify_game_public_action(replay, actor, action)
     if replay["state"].finished:
         raise HTTPException(status_code=409, detail="The selected practice scene is unavailable.")
     # The reconstructed prefix did not happen now; never invent its timings.
@@ -6135,6 +6146,7 @@ def _apply_agent_turn(
 
     kifu_timing.begin(game)
     agent = agents[player]
+    _remember_ai2_dealt_hand(game, player, agent)
     if isinstance(agent, ExperimentalAI2RuleBasedAgent):
         agent.final_shi_risk = bool(game.get("debug_final_shi_risk", False))
     current_ai = _normalize_ai_profile(game.get("ai_profile")) in {
@@ -6226,8 +6238,7 @@ def _apply_agent_turn(
         })
 
     game.setdefault("kifu_moves", []).append(_action_to_kifu_row(player, agent_action))
-    _notify_public(agents, state, player, agent_action)
-    _notify_public(game.get("beginner_support_agents", {}), state, player, agent_action)
+    _notify_game_public_action(game, player, agent_action)
     if not game.get("tutorial_mode", False):
         _schedule_ai_background_search(game, agent_action)
 
@@ -7378,7 +7389,6 @@ def _vrc_solo_apply_action(
     if state.finished or state.turn != player or action not in state.legal_actions(player):
         raise ValueError("illegal_action")
 
-    agents: Dict[str, RuleBasedAgent] = game["agents"]
     board = game.setdefault("board", _new_board_snapshot())
     effects = _check_effects(state, player, action, board, game.get("dealer", "A"))
     before_fd = len(state.face_down_hidden[player])
@@ -7394,8 +7404,7 @@ def _vrc_solo_apply_action(
         log_str += f" [EFFECT:{effect}]"
     game.setdefault("log", []).append(log_str)
     game.setdefault("kifu_moves", []).append(_action_to_kifu_row(player, action))
-    _notify_public(agents, state, player, action)
-    _notify_public(game.get("beginner_support_agents", {}), state, player, action)
+    _notify_game_public_action(game, player, action)
     _schedule_ai_background_search(game, action)
     _handle_round_finish(game, state, action, effects)
 
@@ -11616,7 +11625,6 @@ async def _step_unlocked(game_id: str, req: StepRequest, member_token: str = "")
     state: GoitaState = game["state"]
     if req.expected_action_token is not None and req.expected_action_token != _action_state_token(game, state):
         raise HTTPException(status_code=409, detail="盤面が更新されています。最新の盤面で操作してください。")
-    agents: Dict[str, RuleBasedAgent] = game["agents"]
     log: List[str] = game.setdefault("log", [])
     board = game.setdefault("board", _new_board_snapshot())
     
@@ -11676,8 +11684,7 @@ async def _step_unlocked(game_id: str, req: StepRequest, member_token: str = "")
             game["trace_move_index"] = int(game.get("trace_move_index", 0)) + 1
         else:
             game["trace_diverged"] = True
-    _notify_public(agents, state, player, action)
-    _notify_public(game.get("beginner_support_agents", {}), state, player, action)
+    _notify_game_public_action(game, player, action)
     if game.get("tutorial_mode", False):
         game["tutorial_cursor"] = int(game.get("tutorial_cursor", 0)) + 1
     else:

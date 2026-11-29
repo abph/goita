@@ -51,6 +51,7 @@ class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, 
 
     _shared_neural_model: Optional[NeuralPolicyModel] = None
     _shared_neural_error: Optional[str] = None
+    SECOND_ATTACK_SHI_RESERVE_SIGNAL_BONUS = 60.0
 
     def __init__(self, name: str = "強化中AI2"):
         super().__init__(name=name)
@@ -330,6 +331,11 @@ class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, 
             cls._shared_neural_error = f"{type(error).__name__}: {error}"
         return cls._shared_neural_model
 
+    def remember_dealt_hand(self, state, hand: List[str]) -> None:
+        """Seed this seat's tracker from the original deal before its first event."""
+        if id(state) not in self._my_initial_hands_by_state_id:
+            self._my_initial_hands_by_state_id[id(state)] = list(hand)
+
     def on_public_action(self, state, player: str, action: Action) -> None:
         super().on_public_action(state, player, action)
         action_type, block, attack = action
@@ -457,6 +463,32 @@ class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, 
             return self._select_action_with_neural_tiebreak(state, player, actions)
         finally:
             self._live_plan_review_state_id = previous_state_id
+
+    def _adjust_second_attack_signal_scores(self, state, player, scored_actions) -> bool:
+        tracker = self._track.get(id(state), {})
+        shi_count = state.hands[player].count("1")
+        if (
+            self.final_shi_risk
+            or tracker.get("my_attack_count") != 1
+            or tracker.get("my_init_count", {}).get("1") != 3
+            or shi_count < 2
+        ):
+            return False
+
+        baseline = max(scored_actions, key=lambda item: item["score"])
+        if (
+            baseline["score"] >= 1e8
+            or self._false_attack_sequence_signal_penalty(state, player, *baseline["action"]) <= 0
+        ):
+            return False
+
+        # A shi attack can show the ally a reserve that really exists. Value it
+        # in this comparison while leaving room for a materially stronger attack.
+        for item in scored_actions:
+            _, block, attack = item["action"]
+            if attack == "1" and shi_count > 1 + (block == "1"):
+                item["score"] += self.SECOND_ATTACK_SHI_RESERVE_SIGNAL_BONUS
+        return True
 
     def _second_attack_preserving_royal(self, state, player, actions, tracker):
         """Keep a receiving piece when the early royal pair has no proven finish."""
