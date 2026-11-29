@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from goita_ai2.decision_check import replay
 from goita_ai2.experimental_ai2 import RuleBasedAgent
 from goita_ai2.current_ai.agent import RuleBasedAgent as CurrentAgent
 from goita_ai2.current_ai.endgame import ForcedWinStatus
@@ -79,6 +80,64 @@ def test_same_piece_receive_also_loses_the_fixed_ten_thousand_bonus(monkeypatch)
                         SimpleNamespace(status=ForcedWinStatus.COUNTEREXAMPLE, minimum_score=None))
     original = CurrentAgent._score_receive_phase(agent, state, seat, "receive", "4")
     assert agent._score_receive_phase(state, seat, "receive", "4") == original - 10000
+
+
+def late_gold_position():
+    initial_hands = {"A": "11233557", "B": "11123578", "C": "12234459", "D": "11411646"}
+    history = [
+        ("B", ("attack_after_block", "1", "7")),
+        ("C", ("pass", None, None)), ("D", ("pass", None, None)),
+        ("A", ("receive", "7", None)), ("A", ("attack", None, "3")),
+        ("B", ("pass", None, None)), ("C", ("pass", None, None)), ("D", ("pass", None, None)),
+        ("A", ("attack_after_block", "1", "5")),
+    ]
+    agent = RuleBasedAgent()
+    agent.TIME_SEARCH_ENABLED = False
+    agent.TIME_SEARCH_BACKGROUND_ENABLED = False
+    agent._relative_hand_rank_table = {}
+    state = replay({"initial_hands": {seat: list(hand) for seat, hand in initial_hands.items()},
+                    "dealer": "B", "player": "B",
+                    "history": [{"player": seat, "action": action} for seat, action in history]}, agent)
+    return state, agent
+
+
+def test_report_keeps_gyoku_when_the_ordinary_score_slightly_prefers_it(monkeypatch):
+    state, agent = late_gold_position()
+    monkeypatch.setattr(agent, "_strategy_rank_from_axes", lambda axes: "D")
+    legal = state.legal_actions("B")
+    with monkeypatch.context() as old:
+        old.setattr(type(agent), "LATE_RECEIVE_ROYAL_RESERVE_PENALTY", 0.0)
+        assert agent.select_action(state, "B", legal) == ("receive", "8", None)
+
+    state, agent = late_gold_position()
+    monkeypatch.setattr(agent, "_strategy_rank_from_axes", lambda axes: "D")
+    assert agent.select_action(state, "B", state.legal_actions("B")) == ("receive", "5", None)
+    assert agent.last_score_fallback_detail == "receive_late_same_piece_preserve_royal"
+    scores = {tuple(row["action"]): row["score"] for row in agent.last_attack_candidate_scores}
+    assert scores[("receive", "5", None)] - scores[("receive", "8", None)] == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize("same_score,royal_score,attack_count,risk,adjusted", [
+    (None, 10.0, 2, False, False),  # the royal is the only receive
+    (-1.0, 10.0, 2, False, False),  # pruning the royal could make pass win
+    (10.0, 1e8 + 40, 2, False, False),  # retain the proved royal continuation
+    (10.0, 20.0, 1, False, False),
+    (10.0, 20.0, 2, True, False),
+    (10.0, 40.0, 3, False, True),  # a sufficiently better royal still wins
+])
+def test_late_royal_reserve_is_only_a_safe_preference(same_score, royal_score, attack_count, risk, adjusted):
+    state, agent = late_gold_position()
+    agent.final_shi_risk = risk
+    agent._track[id(state)]["enemy_attack_counts"]["A"] = attack_count
+    rows = [{"action": ("pass", None, None), "score": 0.0},
+            {"action": ("receive", "8", None), "score": royal_score}]
+    if same_score is not None:
+        rows.append({"action": ("receive", "5", None), "score": same_score})
+    assert agent._adjust_same_piece_receive_scores(state, "B", rows) is adjusted
+    assert rows[0]["score"] == 0.0
+    assert rows[1]["score"] == royal_score - (16.0 if adjusted else 0.0)
+    if same_score is not None:
+        assert rows[2]["score"] == same_score
 
 
 @pytest.mark.parametrize("rotate,swap_royals", [(0, False), (1, False), (0, True)])

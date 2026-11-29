@@ -295,6 +295,21 @@ def test_evaluation_replays_public_events_and_keeps_both_actual_reasons():
     assert result["conditions"]["settings"]["TIME_SEARCH_BACKGROUND_ENABLED"] is False
 
 
+def test_receive_only_case_verifies_the_receive_without_grading_the_next_attack():
+    incoming = report()
+    incoming["target"].update({"decision_log_index": 6, "action": ["receive", "4", None]})
+    incoming["log"][6:7] = ["D: receive 4", "D: attack 2"]
+    combined = dc.extract_report(incoming)
+    incoming["target"]["receive_only"] = True
+    receive_only = dc.extract_report(incoming)
+    assert receive_only["id"] != combined["id"]
+    assert receive_only["original"]["route"] == RECEIVE_KYOSHA[:1]
+    assert all(len(route) == 1 for route in receive_only["legal_routes"])
+    result = dc.evaluate(receive_only, OPTIONS, FakeAgent)
+    assert result["route"] == RECEIVE_KYOSHA[:1]
+    assert [step["reason"] for step in result["steps"]] == ["receive_reason"]
+
+
 def test_html_imported_content_cannot_close_script(tmp_path):
     c = dc.extract_report(report())
     c["label"] = '</script><script>alert("oops")</script>'

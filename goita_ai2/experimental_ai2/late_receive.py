@@ -26,6 +26,7 @@ class LateReceiveMixin:
     LATE_RECEIVE_ROUTE_SECONDS = 2.0
     LATE_RECEIVE_ROUTE_MARGIN = 200.0
     ENEMY_REACH_PASS_RISK_MIN = 0.60
+    LATE_RECEIVE_ROYAL_RESERVE_PENALTY = 16.0
 
     def _enemy_reach_pass_risk(self, state, player):
         """Estimate whether the ally can stop the attack if the enemy pair passes it along."""
@@ -129,6 +130,34 @@ class LateReceiveMixin:
         if action_type == "receive" and block is not None:
             return value - (1000.0 if block in ("8", "9") else 10000.0)
         return value
+
+    def _adjust_same_piece_receive_scores(self, state, player, scored_actions) -> bool:
+        if (
+            self.final_shi_risk
+            or state.current_attack not in ("3", "4", "5", "6", "7")
+            or not self._is_late_enemy_receive(state, player, self._track.get(id(state)))
+        ):
+            return False
+
+        by_action = {item["action"]: item for item in scored_actions}
+        same_piece = by_action.get(("receive", state.current_attack, None))
+        passed = by_action.get(("pass", None, None))
+        # Compare how to receive only when the natural receive already beats passing.
+        # Leave any proven win to the existing forced-win evaluation.
+        if (
+            same_piece is None
+            or (passed is not None and same_piece["score"] <= passed["score"])
+            or any(item["score"] >= 1e8 for item in scored_actions)
+        ):
+            return False
+
+        adjusted = False
+        for royal in ("8", "9"):
+            item = by_action.get(("receive", royal, None))
+            if item is not None:
+                item["score"] -= self.LATE_RECEIVE_ROYAL_RESERVE_PENALTY
+                adjusted = True
+        return adjusted
 
     @staticmethod
     def _late_receive_followup_key(state, player):

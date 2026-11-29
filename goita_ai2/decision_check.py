@@ -143,7 +143,7 @@ def legal_routes(position: dict) -> list:
     seat = position["player"]
     routes = []
     for action in state.legal_actions(seat):
-        if action[0] == "receive":
+        if action[0] == "receive" and not position.get("receive_only"):
             after = copy.deepcopy(state)
             apply_action(after, seat, action)
             if not after.finished:
@@ -193,6 +193,10 @@ def extract_report(report: dict) -> dict:
     # Only the prefix is passed to the evaluator. Never replay the target or future.
     position = {"initial_hands": {s: list(report["initial_hands"][s]) for s in ALL_SEATS},
                 "dealer": report["dealer"], "player": target["seat"], "history": history}
+    if target.get("receive_only") is True:
+        if parsed[1][0] != "receive":
+            raise ValueError("受けだけを評価する場合は受けのログを指定してください")
+        position["receive_only"] = True
     # Scores were not included in early reports; absence is made explicit.
     score = report.get("initial_score")
     if isinstance(score, dict):
@@ -201,7 +205,7 @@ def extract_report(report: dict) -> dict:
     apply_action(copy.deepcopy(state), target["seat"], parsed[1])
     fingerprint = digest(position)
     captured_route = [list(parsed[1])]
-    if parsed[1][0] == "receive":
+    if parsed[1][0] == "receive" and not position.get("receive_only"):
         for line in logs[index + 1:]:
             event = parse_action(line)
             if event:
@@ -447,7 +451,7 @@ def _evaluate_with_agent(case: dict, options: dict, agent_factory) -> dict:
                 "performance": copy.deepcopy(getattr(agent, "last_performance_metrics", {})),
             }))
             apply_action(state, seat, action, agent)
-            if action[0] != "receive" or state.finished:
+            if action[0] != "receive" or state.finished or case["position"].get("receive_only"):
                 break
         if route not in legal_routes(case["position"]):
             raise ValueError("AIが不正な手順を返しました")

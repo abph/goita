@@ -7744,6 +7744,11 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
 });
 
 function localizeGameLogAiDetail(detail, language) {
+    if(detail === "receive_late_same_piece_preserve_royal") {
+        if(language === "en") return "Receive with the matching piece to keep a royal for future defense.";
+        if(language === "zh") return "用同种棋子接牌，保留王或玉以备之后防守。";
+        return "同じ駒で受け、次の受けに王か玉を残す。";
+    }
     if(detail === "attack_and_block_plan_opening" || detail === "attack_and_block_plan_review") {
         if(language === "en") return "Plan attacks and blocks together to keep useful receiving pieces.";
         if(language === "zh") return "同时规划进攻和伏牌，保留可用于接牌的棋子。";

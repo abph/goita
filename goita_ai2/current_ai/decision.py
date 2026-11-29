@@ -2533,8 +2533,6 @@ class DecisionMixin:
                         self._set_score_fallback_detail("pass_preserve_win_attack")
                         return act
 
-        best_action = actions[0]
-        best_score = -1e18
         scored_actions = []
 
         for (t, block, attack) in actions:
@@ -2551,9 +2549,11 @@ class DecisionMixin:
                 "score": float(score),
             })
 
-            if score > best_score:
-                best_score = score
-                best_action = (t, block, attack)
+        same_piece_reserve = (
+            state.phase == "receive"
+            and self._adjust_same_piece_receive_scores(state, player, scored_actions)
+        )
+        best_action = max(scored_actions, key=lambda item: item["score"])["action"]
 
         self.last_attack_candidate_scores = scored_actions
 
@@ -2563,6 +2563,8 @@ class DecisionMixin:
             best_action,
             has_non_king_attack_option=has_non_king_attack_option,
         )
+        if same_piece_reserve and best_action == ("receive", state.current_attack, None):
+            score_fallback_detail = "receive_late_same_piece_preserve_royal"
         if best_action[0] in ("attack", "attack_after_block"):
             # Report this reason only when the new penalty actually changes the
             # top candidate. This keeps the explanation tied to the decision,
@@ -2678,3 +2680,6 @@ class DecisionMixin:
         self._set_decision_reason("score_fallback")
         self._set_score_fallback_detail(score_fallback_detail)
         return best_action
+
+    def _adjust_same_piece_receive_scores(self, state, player, scored_actions) -> bool:
+        return False
