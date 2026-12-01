@@ -1281,6 +1281,10 @@ function removeBoardFeedback(marker) {
     object.material?.dispose();
   });
   marker.userData.ownedTexture?.dispose();
+  if (marker.userData.feedbackKey === "stamp-center") {
+    labelLayer.visible = true;
+    scoreLayer.visible = true;
+  }
   renderFrame();
 }
 
@@ -1346,6 +1350,34 @@ function showBoardStamp(phys, cells, asset, duration) {
   marker.renderOrder = 41;
   addBoardFeedback(marker, `stamp-${phys}`, duration);
   return true;
+}
+
+function showCenterStamp(image) {
+  if (!ensureRenderer() || !passLayer) return;
+  if (passLayer.children.some(marker => marker.userData.feedbackKey === "stamp-center")) return;
+
+  const surface = document.createElement("canvas");
+  surface.width = surface.height = 512;
+  const context = surface.getContext("2d");
+  if (!context) return;
+  const scale = 512 / Math.max(image.naturalWidth, image.naturalHeight);
+  const width = image.naturalWidth * scale;
+  const height = image.naturalHeight * scale;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, 512, 512);
+  context.drawImage(image, (512 - width) / 2, (512 - height) / 2, width, height);
+
+  const texture = new THREE.CanvasTexture(surface);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const marker = boardFeedbackPlane(texture, 4.5, 4.5, "A", 4 * 1.04, 4 * 1.04);
+  marker.position.y = BOARD_TOP_Y + 0.025;
+  marker.renderOrder = 43;
+  marker.userData.ownedTexture = texture;
+  marker.userData.feedbackKey = "stamp-center";
+  labelLayer.visible = false;
+  scoreLayer.visible = false;
+  passLayer.add(marker);
+  renderFrame();
 }
 
 function createFloatingScore(snapshot) {
@@ -1504,6 +1536,7 @@ window.goitaBoard3D = {
   showPass,
   clearPass,
   showBoardStamp,
+  showCenterStamp,
   clearBoardFeedback,
   getCanvas: () => canvas,
 };

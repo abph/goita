@@ -120,6 +120,49 @@ def test_all_twelve_chat_stamps_share_board_animation(stamp_env, monkeypatch):
     assert len(app_module._live_board_stamps(game)) == 1
 
 
+def test_center_stamp_requires_an_active_paid_plan_and_a_human_seat(stamp_env, monkeypatch):
+    client, store = stamp_env
+    game = app_module.GAMES["main"]
+    game.update(is_started=True, human_seats={"C": "owner"}, member_kifu_round_id="first")
+    broadcasts = []
+
+    async def send_event(channel, payload):
+        broadcasts.append((channel, payload))
+
+    monkeypatch.setattr(app_module.manager, "_broadcast_payload", send_event)
+    url = "/games/main/chat"
+    stamp = {"seat": "C", "client_id": "owner", "stamp_id": "nice", "message": "", "centered_stamp": True}
+    assert client.post(url, json=stamp).status_code == 401
+    login_paid(client, store)
+    assert client.post(url, json={**stamp, "client_id": "other"}).status_code == 403
+    assert client.post(url, json=stamp, headers={"Origin": "https://other.example"}).status_code == 403
+    assert client.post("/lobby/chat", json=stamp).status_code == 400
+    game["tutorial_mode"] = True
+    assert client.post(url, json=stamp).status_code == 403
+    game["tutorial_mode"] = False
+    assert game["chat_messages"] == [] and broadcasts == []
+
+    response = client.post(url, json=stamp)
+    assert response.status_code == 200
+    event, = response.json()["board_stamps"]
+    assert event == {"seat": "C", "stamp_id": "nice", "id": game["chat_messages"][0]["ts"], "centered": True}
+    assert len(game["chat_messages"]) == 1
+    assert broadcasts == [("main", {"type": "board_stamp", "board_stamp": event})]
+
+    second, = client.post(url, json={**stamp, "stamp_id": "thanks"}).json()["board_stamps"]
+    assert app_module._live_board_stamps(game) == [second]
+    latest, expires, _ = game["board_stamps"]["center"]
+    assert latest == second
+    assert 0 < expires - app_module.time.monotonic() <= 2
+    game["member_kifu_round_id"] = "second"
+    assert app_module._live_board_stamps(game) == []
+
+    store.update("tester", enabled=True, paid_enabled=False, paid_until=None)
+    assert client.post(url, json=stamp).status_code == 403
+    regular, = client.post(url, json={**stamp, "centered_stamp": False}).json()["board_stamps"]
+    assert "centered" not in regular
+
+
 
 @pytest.mark.parametrize("room", ["main", "lobby"])
 def test_public_extra_stamps_require_membership_but_free_stamps_do_not(stamp_env, room):

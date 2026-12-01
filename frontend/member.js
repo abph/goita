@@ -404,9 +404,11 @@
   });
   function canUseAllStamps() {
     if (!member || member.must_change_password) return false;
-    if (member.is_operator) return true;
-    if (!member.paid_active) return false;
-    return !member.paid_until || Date.now() < Date.parse(`${member.paid_until}T23:59:59.999+09:00`);
+    return Boolean(member.is_operator || canUseCenterStamp());
+  }
+  function canUseCenterStamp() {
+    return Boolean(member?.paid_active && !member.must_change_password
+      && (!member.paid_until || Date.now() < Date.parse(`${member.paid_until}T23:59:59.999+09:00`)));
   }
   function canUseChampionStamp() {
     return Boolean(member && !member.must_change_password
@@ -465,7 +467,7 @@
     notice.textContent = data.status === "saved" ? "" : t(messages[data.status]);
   }
   const shouldRecordAnalytics = () => sessionResolved && !member?.is_operator;
-  window.goitaMembers = {refresh, clearSecrets, canUseAllStamps, canUseChampionStamp, canSaveKifu, kifuStatus, automaticKifuResult, shouldRecordAnalytics, isGuest, isMember, requestRegistration, requestLibrary, achievementNotice, recordBrowserAchievement, achievementViewer: () => member?.member_id};
+  window.goitaMembers = {refresh, clearSecrets, canUseAllStamps, canUseCenterStamp, canUseChampionStamp, canSaveKifu, kifuStatus, automaticKifuResult, shouldRecordAnalytics, isGuest, isMember, requestRegistration, requestLibrary, achievementNotice, recordBrowserAchievement, achievementViewer: () => member?.member_id};
   render();
   refresh();
 })();

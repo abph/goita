@@ -2657,6 +2657,7 @@ class ChatRequest(BaseModel):
     icon: str = Field(default="", max_length=32)
     message: str
     stamp_id: str = ""
+    centered_stamp: bool = False
 
 
 class ChatAiRequest(ChatRequest):
@@ -11351,15 +11352,23 @@ def _live_board_stamps(game: Dict[str, Any]) -> List[Dict[str, Any]]:
             if expires > now and event_round == round_id]
 
 
-def _remember_chat_board_stamp(game: Dict[str, Any], chat_item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _can_show_board_stamp(game: Dict[str, Any], seat: str) -> bool:
+    return (seat in ALL_SEATS and seat not in _ai_seat_set(game)
+            and bool(game.get("is_started")) and not game.get("tutorial_mode"))
+
+
+def _remember_chat_board_stamp(
+    game: Dict[str, Any], chat_item: Dict[str, Any], *, centered: bool = False,
+) -> Optional[Dict[str, Any]]:
     stamp_id = chat_item.get("stamp_id")
     seat = chat_item["seat"]
-    if (not stamp_id or seat not in ALL_SEATS
-            or seat in _ai_seat_set(game) or not game.get("is_started") or game.get("tutorial_mode")):
+    if not stamp_id or not _can_show_board_stamp(game, seat):
         return None
     event = {"id": chat_item["ts"], "seat": seat, "stamp_id": stamp_id}
-    game.setdefault("board_stamps", {})[seat] = (
-        event, time.monotonic() + 5, game.get("member_kifu_round_id"),
+    if centered:
+        event["centered"] = True
+    game.setdefault("board_stamps", {})["center" if centered else seat] = (
+        event, time.monotonic() + (2 if centered else 5), game.get("member_kifu_round_id"),
     )
     return event
 
@@ -11373,6 +11382,19 @@ async def post_chat_message(game_id: str, req: ChatRequest, request: Request = N
         raise HTTPException(status_code=404, detail="game not found")
     stamp_id, stamp_label = _validated_chat_stamp(req.stamp_id)
     _require_chat_stamp_access(game_id, stamp_id, request)
+    seat = _normalize_chat_seat(req.seat)
+    if seat in ALL_SEATS and not _client_owns_human_seat(game, seat, req.client_id):
+        seat = "W"
+    if req.centered_stamp:
+        if not stamp_id:
+            raise HTTPException(400, "中央表示するスタンプを選んでください。")
+        if not _can_show_board_stamp(game, seat):
+            raise HTTPException(403, "中央表示は対局を開始した部屋の着席者が使えます。")
+        require_member_origin(request)
+        try:
+            MEMBER_STORE.authenticate(request.cookies.get(MEMBER_COOKIE, ""), require_paid=True)
+        except MemberError as error:
+            raise HTTPException(error.status, "スタンプの中央表示には、有効な有料会員でログインしてください。") from None
     message = _sanitize_chat_message(req.message)
     if stamp_id:
         message = _stamp_chat_message(message, stamp_label)
@@ -11385,9 +11407,6 @@ async def post_chat_message(game_id: str, req: ChatRequest, request: Request = N
             "chat_messages": _chat_messages_for_game(game_id, game),
         }
 
-    seat = _normalize_chat_seat(req.seat)
-    if seat in ALL_SEATS and not _client_owns_human_seat(game, seat, req.client_id):
-        seat = "W"
     chat_item = {
         "seat": seat,
         "sender": _chat_sender_label(game, seat, req.name),
@@ -11426,7 +11445,7 @@ async def post_chat_message(game_id: str, req: ChatRequest, request: Request = N
         if len(chat_messages) > 100:
             del chat_messages[:-100]
 
-    board_stamp = _remember_chat_board_stamp(game, chat_item)
+    board_stamp = _remember_chat_board_stamp(game, chat_item, centered=req.centered_stamp)
     if board_stamp:
         await manager._broadcast_payload(game_id, {"type": "board_stamp", "board_stamp": board_stamp})
     if mention_scope == "everyone":
@@ -11442,6 +11461,8 @@ async def post_chat_message(game_id: str, req: ChatRequest, request: Request = N
 
 @app.post("/lobby/chat")
 async def post_lobby_chat_message(req: ChatRequest, request: Request = None):
+    if req.centered_stamp:
+        raise HTTPException(400, "中央表示は対局を開始した部屋の着席者が使えます。")
     stamp_id, stamp_label = _validated_chat_stamp(req.stamp_id)
     _require_chat_stamp_access("lobby", stamp_id, request)
     message = _sanitize_chat_message(req.message)

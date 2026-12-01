@@ -475,6 +475,20 @@
       border-radius: 20%;
       transform: rotate(var(--feedback-rotation));
     }
+    .live-board-center-stamp {
+      grid-area: 3 / 3 / 7 / 7;
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      object-fit: contain;
+      background: #fff;
+      z-index: 3;
+    }
+    #board:has(.live-board-center-stamp) :is(.combo-label, .center-score) {
+      visibility: hidden;
+    }
     body.board-view-3d .live-board-slot-effects,
     body.shared-kifu-board-active .live-board-slot-effects { display: none; }
 
@@ -2590,6 +2604,15 @@
       border-radius: 6px;
       background: #fffdf5;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+    }
+    .chat-stamp-center-option {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px;
+      font-size: 13px;
+      cursor: pointer;
     }
     .chat-stamp-picker .chat-stamp-choice {
       display: grid;
@@ -5594,7 +5617,7 @@
   <script defer src="/static/ai-review-report.js?v=20261003a"></script>
   <link rel="stylesheet" href="/static/member.css?v=20261126a" />
   <script defer src="/static/member-room.js?v=20260906b"></script>
-  <script defer src="/static/member.js?v=20261126a"></script>
+  <script defer src="/static/member.js?v=20261202center-stamp"></script>
   <script defer src="/static/header-menu.js?v=20260904a"></script>
 </head>
 <body>
@@ -7441,8 +7464,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261129chat-board"></script>
-<script src="/static/i18n.js?v=20261129chat-board"></script>
+<script src="/static/i18n-en.js?v=20261202center-stamp"></script>
+<script src="/static/i18n.js?v=20261202center-stamp"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -7450,12 +7473,12 @@
 <script src="/static/soloDiscord.js?v=20261020a"></script>
 <script src="/static/survey.js?v=20260919a"></script>
 <script type="module">
-  import("/static/board3d.js?v=20261129chat-board-span").catch((error) => {
+  import("/static/board3d.js?v=20261202center-stamp").catch((error) => {
     window.goitaBoard3DLoadError = String(error?.message || error || "3D盤面を読み込めませんでした。");
     console.warn("3D board module failed to load:", error);
     window.dispatchEvent(new CustomEvent("goita-board3d-ready"));
   });
-  import("/static/boardPixel.js?v=20261129chat-board").catch((error) => {
+  import("/static/boardPixel.js?v=20261202center-stamp").catch((error) => {
     window.goitaBoardPixelLoadError = String(error?.message || error || "ピクセル盤面を読み込めませんでした。");
     console.warn("Pixel board module failed to load:", error);
     window.dispatchEvent(new CustomEvent("goita-board-pixel-ready"));
@@ -9444,6 +9467,7 @@ function applyBoardViewMode() {
     window.goitaBoardPixel?.setTheme?.(pixelTheme);
     window.goitaBoardPixel?.setVisible?.(usePixel);
     if (use3d && latestState) renderBoard3D(latestState);
+    if (use3d && liveCenterStamp) window.goitaBoard3D?.showCenterStamp?.(liveCenterStamp);
     if (usePixel && latestState) renderBoardPixel(latestState);
 }
 
@@ -9938,6 +9962,7 @@ function syncRoundStartBanner(state){
     if(!starting || special || document.body.classList.contains("shared-kifu-board-active")) return;
     const banner = document.getElementById("roundStartBanner");
     if(!banner) return;
+    clearCenterBoardStamp();
     const seat = /^[ABCD]$/.test(state.dealer) ? state.dealer : "-";
     const name = String(state.player_names?.[seat] || "");
     document.getElementById("roundStartTitle").textContent = uiText(`第${round}局　開始`);
@@ -9971,6 +9996,9 @@ let chatMentionScope = "";
 let chatToastTimer = null;
 const liveBoardStampIds = new Map();
 const BOARD_STAMP_DISPLAY_MS = 2000;
+let pendingCenterStamp = null;
+let liveCenterStamp = null;
+let centerStampTimer = null;
 const CHAT_STAMP_SCROLL_FOLLOW_MS = 5000;
 const chatLatestScrollUntil = { room: 0, lobby: 0 };
 const CHAT_STAMP_DEFINITIONS = Object.freeze([
@@ -16560,6 +16588,15 @@ function initializeChatStampPickers(){
     const picker = document.getElementById(`${prefix}Picker`);
     if(!picker) continue;
     picker.replaceChildren();
+    if(kind === "room" && roomCanSendCenterStamp()){
+      const label = document.createElement("label");
+      label.className = "chat-stamp-center-option";
+      const checkbox = document.createElement("input");
+      checkbox.id = "chatStampCentered";
+      checkbox.type = "checkbox";
+      label.append(checkbox, uiText("中央に大きく表示"));
+      picker.appendChild(label);
+    }
     const showAllStamps = (kind === "lobby" && window.goitaMembers?.canUseAllStamps())
       || (kind === "room" && (PRIVATE_ROOM_IDS.has(gid) || gid === DEBUG_GID
         || (MAIN_ROOM_IDS.has(gid) && window.goitaMembers?.canUseAllStamps())));
@@ -16570,6 +16607,12 @@ function initializeChatStampPickers(){
       appendChatStampChoice(picker, definition, () => sendChatStamp(kind, definition.id));
     }
   }
+}
+
+function roomCanSendCenterStamp(){
+  return !!window.goitaMembers?.canUseCenterStamp?.()
+    && SEAT_ORDER.includes(mySeat) && latestState?.is_started === true
+    && !latestState.tutorial_mode && !seatIsAi(latestState, mySeat);
 }
 
 function appendChatStampChoice(picker, definition, send){
@@ -16588,10 +16631,11 @@ function appendChatStampChoice(picker, definition, send){
 
 function sendChatStamp(kind, stampId){
   if(!chatStampDefinition(stampId)) return;
+  const centered = kind === "room" && document.getElementById("chatStampCentered")?.checked === true;
   requestChatLatestScroll(kind);
   closeChatStampPickers();
   if(kind === "lobby") sendLobbyChatPayload(null, stampId);
-  else sendRoomChatPayload(null, stampId);
+  else sendRoomChatPayload(null, stampId, centered);
 }
 
 function requestChatLatestScroll(kind){
@@ -16716,7 +16760,7 @@ async function sendChatMessage(event){
   return sendRoomChatPayload(event, "");
 }
 
-async function sendRoomChatPayload(event, stampId = ""){
+async function sendRoomChatPayload(event, stampId = "", centered = false){
   if(event) event.preventDefault();
   if(chatSending || chatAiAsking) return;
   const input = document.getElementById("chatInput");
@@ -16742,6 +16786,7 @@ async function sendRoomChatPayload(event, stampId = ""){
         icon: normalizePlayerIcon(personalSettings.playerIcon),
         message,
         stamp_id: stamp?.id || "",
+        centered_stamp: !!stamp && centered,
       })
     });
     if(!res.ok){
@@ -17626,7 +17671,7 @@ function renderBoardPixel(state) {
   if(window.goitaBoardPixel?.isAvailable?.() !== true) return;
   window.goitaBoardPixel.setTheme(boardViewMode === "pixel-mono" ? "mono" : "color");
   window.goitaBoardPixel.setVisible(true);
-  window.goitaBoardPixel.render(buildBoard3DSnapshot(state));
+  window.goitaBoardPixel.render({...buildBoard3DSnapshot(state), hideCenterPanel: !!liveCenterStamp});
 }
 
 async function claimSeat(seat){
@@ -18662,18 +18707,64 @@ function showBoardStamp(seat, definition) {
   setTimeout(() => stamp.remove(), BOARD_STAMP_DISPLAY_MS);
 }
 
+function centerBoardStampIsAllowed() {
+  return !document.body.classList.contains("shared-kifu-board-active")
+    && document.getElementById("roundStartBanner")?.hidden !== false
+    && !document.querySelector(".board-wrap .special-anim-wrapper");
+}
+
+function clearCenterBoardStamp() {
+  pendingCenterStamp = null;
+  if(!liveCenterStamp) return;
+  clearTimeout(centerStampTimer);
+  centerStampTimer = null;
+  liveCenterStamp.remove();
+  liveCenterStamp = null;
+  window.goitaBoard3D?.clearBoardFeedback?.("stamp-center");
+  if(latestState) renderBoardPixel(latestState);
+}
+
+function showCenterBoardStamp(definition) {
+  if(!centerBoardStampIsAllowed()) return;
+  const stamp = new Image();
+  stamp.alt = "";
+  stamp.className = "live-board-center-stamp";
+  pendingCenterStamp = stamp;
+  const requestedAt = performance.now();
+  stamp.onload = () => {
+    if(pendingCenterStamp !== stamp) return;
+    pendingCenterStamp = null;
+    if(!centerBoardStampIsAllowed() || performance.now() - requestedAt >= BOARD_STAMP_DISPLAY_MS) return;
+    const effects = activeBoardSlotEffects();
+    if(!effects) return;
+    clearCenterBoardStamp();
+    liveCenterStamp = stamp;
+    effects.appendChild(stamp);
+    if(document.body.classList.contains("board-view-3d")) window.goitaBoard3D?.showCenterStamp?.(stamp);
+    if(latestState) renderBoardPixel(latestState);
+    centerStampTimer = setTimeout(clearCenterBoardStamp, BOARD_STAMP_DISPLAY_MS);
+  };
+  stamp.onerror = () => {
+    if(pendingCenterStamp === stamp) pendingCenterStamp = null;
+  };
+  stamp.src = chatStampImageSrc(definition);
+}
+
 function syncLiveBoardStamps(events) {
   if(!Array.isArray(events)) return;
   for(const event of events){
     if(!Number.isSafeInteger(event?.id) || !SEAT_ORDER.includes(event.seat)) continue;
     const definition = chatStampDefinition(event.stamp_id);
-    if(!definition || event.id <= (liveBoardStampIds.get(event.seat) || 0)) continue;
-    liveBoardStampIds.set(event.seat, event.id);
-    showBoardStamp(event.seat, definition);
+    const key = event.centered === true ? "center" : event.seat;
+    if(!definition || event.id <= (liveBoardStampIds.get(key) || 0)) continue;
+    liveBoardStampIds.set(key, event.id);
+    if(key === "center") showCenterBoardStamp(definition);
+    else showBoardStamp(event.seat, definition);
   }
 }
 
 function resetLiveBoardFeedback() {
+  clearCenterBoardStamp();
   liveBoardStampIds.clear();
   document.getElementById("liveBoardSlotEffects")?.replaceChildren();
   window.goitaBoard3D?.clearBoardFeedback?.();
@@ -18683,6 +18774,7 @@ function showSpecialAnimation(text, typeClass, options = {}) {
   if(options.sound !== false) playEffectSound();
   const wrap = document.querySelector(".board-wrap");
   if (!wrap) return;
+  clearCenterBoardStamp();
 
   const wrapper = document.createElement("div");
   wrapper.className = "special-anim-wrapper";

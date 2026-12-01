@@ -255,7 +255,7 @@ function drawScene() {
   latestSnapshot.pieces.forEach(drawPiece);
   latestSnapshot.pieces.forEach(drawMoveNumber);
 
-  if (!latestSnapshot.backgroundOnly) {
+  if (!latestSnapshot.backgroundOnly && !latestSnapshot.hideCenterPanel) {
     drawCenterPanel(latestSnapshot);
     drawSeatLabels(latestSnapshot);
   }
