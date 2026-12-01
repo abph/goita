@@ -1,9 +1,50 @@
-"""Keep a sufficient shi attack reserve without discarding useful receivers."""
+"""Keep enough shi for the attack and for defending against a return."""
 from __future__ import annotations
+
+from goita_ai2.current_ai.endgame import ForcedWinStatus
 
 
 class ShiBlockReserveMixin:
     SHI_ADEQUATE_ATTACK_RESERVE_BONUS = 60.0
+
+    def _last_shi_block_review(self, state, player, actions, chosen, tracker_before):
+        """Review protection against a shi attack while keeping the selected attack piece."""
+        kind, block, attack = chosen
+        if (self.final_shi_risk or kind != "attack_after_block" or block != "1"
+                or state.hands[player].count("1") != 1 or tracker_before is None):
+            return None
+        ally = tracker_before["ally"]
+        hidden_count = tracker_before["hidden_block_counts"].get(ally, 0)
+        if hidden_count < 2 or any(
+            self._observed_piece_count_for_player(tracker_before, seat, "1") > 0
+            for seat in state.hands if seat not in (player, ally)
+        ):
+            return None
+
+        alternatives = [action for action in actions
+                        if action[0] == kind and action[2] == attack and action[1] != "1"]
+        if not alternatives:
+            return None
+
+        # Normal scoring uses the attack count before this decision is committed.
+        state_id = id(state)
+        live_tracker = self._track[state_id]
+        self._track[state_id] = tracker_before
+        try:
+            if self._forced_win_result_after_attack_action(state, player, chosen).status == ForcedWinStatus.PROVEN:
+                return None
+            non_royal = attack not in ("8", "9")
+
+            def score(action):
+                return self._score_attack_phase(
+                    state, player, *action, has_non_king_attack_option=non_royal,
+                ) + self._score_receive_phase(state, player, "receive", action[1])
+
+            replacement = max(alternatives, key=score)
+        finally:
+            self._track[state_id] = live_tracker
+        return {"previous_action": chosen, "selected_action": replacement,
+                "ally": ally, "ally_hidden_count": hidden_count}
 
     def _shi_block_reserve_context(self, state, player, action_type, attack):
         if (state.phase != "attack" or action_type != "attack_after_block" or attack != "1"

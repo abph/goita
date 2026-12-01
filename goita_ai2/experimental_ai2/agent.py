@@ -602,6 +602,22 @@ class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, 
             }
             self.last_attack_candidate_snapshot = {}
             self._finalize_attack_candidate_snapshot(actions, rule_action)
+        if rule_authority != "proven":
+            shi_block_review = self._last_shi_block_review(
+                state, player, actions, rule_action, tracker_before,
+            )
+            if shi_block_review is not None:
+                self._invalidate_branched_attack_plan(state, "last_shi_block_reserve")
+                rule_action = shi_block_review["selected_action"]
+                rule_reason = "score_fallback"
+                rule_detail = "block_keep_last_shi_after_ally_folds"
+                rule_authority = "strong"
+                self._set_decision_reason(rule_reason)
+                self._set_score_fallback_detail(rule_detail)
+                self.last_rule_search_authority = rule_authority
+                self.last_attack_intent_comparison = None
+                self._finalize_attack_candidate_snapshot(actions, rule_action)
+                self.last_attack_candidate_snapshot["last_shi_block_reserve"] = shi_block_review
         protect_shi_continuation = rule_detail.startswith(
             "attack_enemy_team_shi_remaining_"
         )

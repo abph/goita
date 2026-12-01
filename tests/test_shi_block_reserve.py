@@ -154,3 +154,75 @@ def test_current_and_saved_middle_three_keep_the_original_fold(agent_class):
     state, agent, player = position(agent_class=agent_class)
     assert agent.select_action(state, player, state.legal_actions(player)) == ("attack_after_block", "5", "1")
     assert not hasattr(agent, "_shi_block_reserve_context")
+
+
+def position_with_last_shi(offset=0, timed=False):
+    seats = {seat: "ABCD"[(i + offset) % 4] for i, seat in enumerate("ABCD")}
+    hands = {"A": "11123346", "B": "11122479", "C": "11135557", "D": "12344568"}
+    state = GoitaState({seats[seat]: list(hand) for seat, hand in hands.items()}, dealer=seats["B"])
+    player = seats["D"]
+    agent = RuleBasedAgent()
+    agent.bind_player(player)
+    agent.TIME_SEARCH_ENABLED = timed
+    agent.TIME_SEARCH_MAX_SECONDS = 1
+    agent.TIME_SEARCH_BACKGROUND_ENABLED = False
+    agent._relative_hand_rank_table = {}
+    agent._ensure_trackers(state)
+    history = (
+        ("B", ("attack_after_block", "1", "2")),
+        ("C", ("pass", None, None)), ("D", ("pass", None, None)), ("A", ("pass", None, None)),
+        ("B", ("attack_after_block", "1", "7")),
+        ("C", ("receive", "7", None)), ("C", ("attack", None, "5")),
+        ("D", ("receive", "5", None)), ("D", ("attack", None, "2")),
+        ("A", ("pass", None, None)), ("B", ("pass", None, None)), ("C", ("pass", None, None)),
+    )
+    for seat, action in history:
+        apply_action(state, seats[seat], action)
+        agent.on_public_action(state, seats[seat], action)
+    return state, agent, player, seats["B"]
+
+
+@pytest.mark.parametrize("offset,timed", [(0, False), (0, True), (1, False)])
+def test_second_attack_keeps_the_last_shi_after_two_ally_blocks(offset, timed):
+    state, agent, player, ally = position_with_last_shi(offset, timed)
+    chosen = agent.select_action(state, player, state.legal_actions(player))
+
+    assert chosen == ("attack_after_block", "3", "4")
+    assert agent.last_score_fallback_detail == "block_keep_last_shi_after_ally_folds"
+    assert agent.last_attack_candidate_snapshot["last_shi_block_reserve"] == {
+        "previous_action": ("attack_after_block", "1", "4"),
+        "selected_action": chosen, "ally": ally, "ally_hidden_count": 2,
+    }
+    assert agent.last_neural_shadow["selected_action"] == list(chosen)
+    apply_action(state, player, chosen)
+    agent.on_public_action(state, player, chosen)
+    assert Counter(state.hands[player]) == Counter("1468")
+    assert agent._track[id(state)]["my_attack_count"] == 2
+
+
+def test_last_shi_block_review_uses_the_count_of_ally_blocks_only():
+    state, agent, player, ally = position_with_last_shi()
+    state.face_down_hidden[ally][0] = "2"
+    state.hands[ally].remove("2")
+    state.hands[ally].append("1")
+    assert agent.select_action(state, player, state.legal_actions(player)) == ("attack_after_block", "3", "4")
+
+
+@pytest.mark.parametrize("exception", ["risk", "enemy_shi", "one_hidden", "no_same_attack", "proven_win"])
+def test_last_shi_block_review_requires_a_defensive_need_and_a_matching_attack(monkeypatch, exception):
+    state, agent, player, ally = position_with_last_shi()
+    chosen = ("attack_after_block", "1", "4")
+    tracker = copy.deepcopy(agent._track[id(state)])
+    actions = state.legal_actions(player)
+    if exception == "risk":
+        agent.final_shi_risk = True
+    elif exception == "enemy_shi":
+        tracker["public_hand_models"]["A"]["attacks"]["1"] = 1
+    elif exception == "one_hidden":
+        tracker["hidden_block_counts"][ally] = 1
+    elif exception == "no_same_attack":
+        actions = [action for action in actions if action[2] != "4" or action == chosen]
+    else:
+        monkeypatch.setattr(agent, "_forced_win_result_after_attack_action",
+                            lambda *_: agent._forced_win_proven(30))
+    assert agent._last_shi_block_review(state, player, actions, chosen, tracker) is None

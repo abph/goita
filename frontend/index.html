@@ -7744,6 +7744,11 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
 });
 
 function localizeGameLogAiDetail(detail, language) {
+    if(detail === "block_keep_last_shi_after_ally_folds") {
+        if(language === "en") return "The partner has made multiple hidden blocks. Keep the last shi to receive a possible shi attack, and keep the same attack piece.";
+        if(language === "zh") return "搭档已伏下多枚棋子。保持进攻用棋不变，并留下最后一枚し来应对对手的し进攻。";
+        return "相方が複数枚伏せているため、攻め駒を維持し、敵のし攻めを受けられるよう最後のしを残す。";
+    }
     if(detail === "attack_second_shi_show_remaining_reserve") {
         if(language === "en") return "Attack with shi to signal a three-shi start, keeping a shi in reserve for the partner.";
         if(language === "zh") return "用し进攻，向搭档传达起手有三枚し，并留下一枚し。";
