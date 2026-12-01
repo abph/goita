@@ -1,4 +1,5 @@
 import * as THREE from "./three.module.min.js";
+import { drawScoreStampBubble } from "./scoreStamp.js";
 
 const canvas = document.getElementById("board3dCanvas");
 const container = document.getElementById("board3d");
@@ -1359,10 +1360,9 @@ function createFloatingScore(snapshot) {
   context.clearRect(0, 0, width, height);
 
   if (scoreStamp) {
-    const scale = Math.min(width / scoreStamp.naturalWidth, height / scoreStamp.naturalHeight);
-    const stampWidth = scoreStamp.naturalWidth * scale;
-    const stampHeight = scoreStamp.naturalHeight * scale;
-    context.drawImage(scoreStamp, (width - stampWidth) / 2, (height - stampHeight) / 2, stampWidth, stampHeight);
+    const tail = 24;
+    const size = height - 2 * tail;
+    drawScoreStampBubble(context, scoreStamp, snapshot.physToSeat, (width - size) / 2, tail, size, size, tail);
   } else {
     context.textAlign = "center";
     context.textBaseline = "middle";
@@ -1417,7 +1417,7 @@ function setScoreStamp(stamp) {
   if (scoreStamp === stamp) return;
   scoreStamp = stamp;
   if (!visible || !latestSnapshot) return;
-  rebuildScore(latestSnapshot);
+  rebuildLabels(latestSnapshot);
   renderFrame();
 }
 
@@ -1434,6 +1434,7 @@ function rebuildLabels(snapshot) {
 
   Object.entries(namePositions).forEach(([phys, position]) => {
     const seat = snapshot.physToSeat[phys];
+    const sentScoreStamp = environmentMode === "board" && scoreStamp?.seat === seat;
     const rawName = String(snapshot.names?.[seat] || "").slice(0, 9);
     const thinking = snapshot.aiThinkingSeat === seat ? "  ●" : "";
     const speaking = snapshot.voiceSpeakingSeats?.includes(seat) ? "  🎙" : "";
@@ -1441,7 +1442,7 @@ function rebuildLabels(snapshot) {
       ? `  ${snapshot.turnTimeLabel}`
       : "";
     const isTurn = snapshot.turn === seat && snapshot.isStarted && !snapshot.finished;
-    const label = `${isTurn ? "▶ " : ""}${seat}${rawName ? `: ${rawName}` : ""}${thinking}${speaking}${countdown}`;
+    const label = `${sentScoreStamp ? "● " : ""}${isTurn ? "▶ " : ""}${seat}${rawName ? `: ${rawName}` : ""}${thinking}${speaking}${countdown}`;
     const sprite = createTextSprite(label, {
       color: isTurn ? "#b00000" : "#302014",
       fontSize: rawName.length > 6 ? 44 : 53,

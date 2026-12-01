@@ -1,3 +1,5 @@
+import { drawScoreStampBubble } from "./scoreStamp.js";
+
 const canvas = document.getElementById("boardPixelCanvas");
 const container = document.getElementById("boardPixel");
 const context = canvas?.getContext("2d");
@@ -207,20 +209,15 @@ function drawPiece(piece) {
 
 function drawCenterPanel(snapshot) {
   const x = 103, y = 123, width = 112, height = 72;
+  if (snapshot.scoreStamp) {
+    drawScoreStampBubble(context, snapshot.scoreStamp, snapshot.physToSeat, x, y, width, height, 6);
+    return;
+  }
   context.fillStyle = palette.center;
   context.fillRect(x, y, width, height);
   context.strokeStyle = palette.centerBorder;
   context.lineWidth = 2;
   context.strokeRect(x, y, width, height);
-
-  const stamp = snapshot.scoreStamp;
-  if (stamp) {
-    const scale = Math.min((width - 2) / stamp.naturalWidth, (height - 2) / stamp.naturalHeight);
-    const stampWidth = stamp.naturalWidth * scale;
-    const stampHeight = stamp.naturalHeight * scale;
-    context.drawImage(stamp, x + (width - stampWidth) / 2, y + (height - stampHeight) / 2, stampWidth, stampHeight);
-    return;
-  }
 
   drawPixelText(tr(`第${snapshot.round}局`), 159, 139, {size: 12});
   drawPixelText(tr(`AC ${snapshot.scores.AC}点`), 159, 159, {size: 12, color: palette.acText});

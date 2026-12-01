@@ -476,16 +476,40 @@
       transform: rotate(var(--feedback-rotation));
     }
     .live-board-center-stamp {
+      --stamp-tail: clamp(5px, calc(var(--cell) * 0.14), 9px);
       grid-area: 4 / 4 / 6 / 6;
-      display: block;
+      position: relative;
       width: 100%;
       height: 100%;
       min-width: 0;
       min-height: 0;
-      object-fit: contain;
       background: #fff;
       border-radius: 8px;
       z-index: 3;
+    }
+    .live-board-center-stamp img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      border-radius: inherit;
+    }
+    .live-board-center-stamp::after {
+      content: "";
+      position: absolute;
+      border: var(--stamp-tail) solid transparent;
+    }
+    .live-board-center-stamp[data-stamp-phys="A"]::after {
+      top: 100%; left: 50%; transform: translateX(-50%); border-top-color: #fff;
+    }
+    .live-board-center-stamp[data-stamp-phys="B"]::after {
+      top: 50%; left: 100%; transform: translateY(-50%); border-left-color: #fff;
+    }
+    .live-board-center-stamp[data-stamp-phys="C"]::after {
+      bottom: 100%; left: 50%; transform: translateX(-50%); border-bottom-color: #fff;
+    }
+    .live-board-center-stamp[data-stamp-phys="D"]::after {
+      top: 50%; right: 100%; transform: translateY(-50%); border-right-color: #fff;
     }
     #board:has(.live-board-center-stamp) .center-score {
       visibility: hidden;
@@ -7475,12 +7499,12 @@
 <script src="/static/soloDiscord.js?v=20261020a"></script>
 <script src="/static/survey.js?v=20260919a"></script>
 <script type="module">
-  import("/static/board3d.js?v=20261202score-stamp").catch((error) => {
+  import("/static/board3d.js?v=20261202stamp-bubble").catch((error) => {
     window.goitaBoard3DLoadError = String(error?.message || error || "3D盤面を読み込めませんでした。");
     console.warn("3D board module failed to load:", error);
     window.dispatchEvent(new CustomEvent("goita-board3d-ready"));
   });
-  import("/static/boardPixel.js?v=20261202score-stamp").catch((error) => {
+  import("/static/boardPixel.js?v=20261202stamp-bubble").catch((error) => {
     window.goitaBoardPixelLoadError = String(error?.message || error || "ピクセル盤面を読み込めませんでした。");
     console.warn("Pixel board module failed to load:", error);
     window.dispatchEvent(new CustomEvent("goita-board-pixel-ready"));
@@ -18292,6 +18316,7 @@ function renderBoard(state){
 
   const physToSeat = getPhysToSeat();
   const seatToPhys = getSeatToPhys();
+  if(liveCenterStamp) liveCenterStamp.bubble.dataset.stampPhys = seatToPhys[liveCenterStamp.seat];
   const SLOT_MAP = buildSlotMap(physToSeat);
   const names = state.player_names || {A:"",B:"",C:"",D:""};
   const playerTags = state.player_tags || {A:"",B:"",C:"",D:""};
@@ -18720,17 +18745,16 @@ function clearCenterBoardStamp() {
   if(!liveCenterStamp) return;
   clearTimeout(centerStampTimer);
   centerStampTimer = null;
-  liveCenterStamp.remove();
+  liveCenterStamp.bubble.remove();
   liveCenterStamp = null;
   window.goitaBoard3D?.setScoreStamp?.(null);
   if(latestState) renderBoardPixel(latestState);
 }
 
-function showCenterBoardStamp(definition) {
+function showCenterBoardStamp(seat, definition) {
   if(!centerBoardStampIsAllowed()) return;
   const stamp = new Image();
   stamp.alt = "";
-  stamp.className = "live-board-center-stamp";
   pendingCenterStamp = stamp;
   const requestedAt = performance.now();
   stamp.onload = () => {
@@ -18740,11 +18764,15 @@ function showCenterBoardStamp(definition) {
     const effects = activeBoardSlotEffects();
     if(!effects) return;
     clearCenterBoardStamp();
-    liveCenterStamp = stamp;
-    effects.appendChild(stamp);
-    if(document.body.classList.contains("board-view-3d")) window.goitaBoard3D?.setScoreStamp?.(stamp);
-    if(latestState) renderBoardPixel(latestState);
+    const bubble = document.createElement("div");
+    bubble.className = "live-board-center-stamp";
+    bubble.dataset.stampPhys = getSeatToPhys()[seat];
+    bubble.appendChild(stamp);
+    liveCenterStamp = {image: stamp, seat, bubble};
+    effects.appendChild(bubble);
     centerStampTimer = setTimeout(clearCenterBoardStamp, BOARD_STAMP_DISPLAY_MS);
+    if(document.body.classList.contains("board-view-3d")) window.goitaBoard3D?.setScoreStamp?.(liveCenterStamp);
+    if(latestState) renderBoardPixel(latestState);
   };
   stamp.onerror = () => {
     if(pendingCenterStamp === stamp) pendingCenterStamp = null;
@@ -18760,7 +18788,7 @@ function syncLiveBoardStamps(events) {
     const key = event.centered === true ? "center" : event.seat;
     if(!definition || event.id <= (liveBoardStampIds.get(key) || 0)) continue;
     liveBoardStampIds.set(key, event.id);
-    if(key === "center") showCenterBoardStamp(definition);
+    if(key === "center") showCenterBoardStamp(event.seat, definition);
     else showBoardStamp(event.seat, definition);
   }
 }

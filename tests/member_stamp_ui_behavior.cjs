@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const {pathToFileURL} = require("node:url");
 const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..");
@@ -67,15 +68,20 @@ function checkCenterAnimation() {
   const ordinary = [];
   const pixelDraws = [];
   const context = vm.createContext({
-    SEAT_ORDER: ["A", "B", "C", "D"], latestState: {},
+    SEAT_ORDER: ["A", "B", "C", "D"], mySeat: "B", latestState: {},
+    isSpectator: () => false,
     document: {
       body: { classList: { contains: () => false } },
       getElementById: id => id === "roundStartBanner" ? roundBanner : effects,
       querySelector: () => null,
+      createElement() {
+        const bubble = {...element(), dataset: {}};
+        bubble.remove = () => { effects.children = effects.children.filter(child => child !== bubble); };
+        return bubble;
+      },
     },
     Image: class {
       constructor() { images.push(this); }
-      remove() { effects.children = effects.children.filter(child => child !== this); }
     },
     performance: { now: () => 0 },
     setTimeout(callback, duration) {
@@ -90,6 +96,7 @@ function checkCenterAnimation() {
     renderBoardPixel: () => pixelDraws.push(effects.children.length),
   });
   context.window = context;
+  vm.runInContext(html.slice(html.indexOf("function getPhysToSeat()"), html.indexOf("const PIECE_LABEL")), context);
   vm.runInContext(html.slice(html.indexOf("const liveBoardStampIds"), html.indexOf("const CHAT_STAMP_SCROLL_FOLLOW_MS")), context);
   vm.runInContext(html.slice(html.indexOf("function centerBoardStampIsAllowed()"), html.indexOf("function showSpecialAnimation(")), context);
 
@@ -101,7 +108,12 @@ function checkCenterAnimation() {
   assert.equal(effects.children.length, 0);
   images[1].onload();
   assert.equal(effects.children[0].className, "live-board-center-stamp");
-  assert.equal(effects.children[0].src, "thanks.png");
+  assert.equal(effects.children[0].children[0].src, "thanks.png");
+  assert.equal(effects.children[0].dataset.stampPhys, "B"); // C appears on B's right.
+  for(const [viewer, direction] of Object.entries({A: "C", B: "B", C: "A", D: "D"})) {
+    context.mySeat = viewer;
+    assert.equal(context.getSeatToPhys().C, direction);
+  }
   assert.deepEqual(ordinary, [["A", "sorry"]]);
   const timer = timers.get(nextTimer);
   assert.equal(timer.duration, 2000);
@@ -116,6 +128,25 @@ function checkCenterAnimation() {
   roundBanner.hidden = false;
   context.syncLiveBoardStamps([{ ...second, id: 5 }]);
   assert.equal(images.length, 3);
+}
+
+async function checkCanvasStampBubble() {
+  const moduleUrl = pathToFileURL(path.join(root, "frontend/scoreStamp.js"));
+  const {drawScoreStampBubble} = await import(moduleUrl);
+  const points = [];
+  const draws = [];
+  const context = {
+    beginPath() {}, roundRect() {}, fill() {}, closePath() {},
+    moveTo() {}, lineTo(...coords) { points.push(coords); },
+    drawImage(_image, ...bounds) { draws.push(bounds); },
+  };
+  const stamp = {seat: "C", image: {naturalWidth: 100, naturalHeight: 50}};
+  for(const [side, tip] of Object.entries({A: [60, 88], B: [116, 50], C: [60, 12], D: [4, 50]})) {
+    points.length = 0;
+    drawScoreStampBubble(context, stamp, {[side]: "C"}, 10, 18, 100, 64, 6);
+    assert.deepEqual(points[0], tip);
+  }
+  assert(draws.every(bounds => bounds.join(",") === "13,26.5,94,47"));
 }
 
 (async () => {
@@ -136,5 +167,6 @@ function checkCenterAnimation() {
   assert.equal(context.document.getElementById("chatStampPicker").children.length, 7);
   assert.equal(context.document.getElementById("lobbyChatStampPicker").children.length, 7);
   checkCenterAnimation();
+  await checkCanvasStampBubble();
   console.log("Member stamp UI and center animation scenarios passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
