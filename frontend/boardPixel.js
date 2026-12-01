@@ -206,11 +206,21 @@ function drawPiece(piece) {
 }
 
 function drawCenterPanel(snapshot) {
+  const x = 103, y = 123, width = 112, height = 72;
   context.fillStyle = palette.center;
-  context.fillRect(103, 123, 112, 72);
+  context.fillRect(x, y, width, height);
   context.strokeStyle = palette.centerBorder;
   context.lineWidth = 2;
-  context.strokeRect(103, 123, 112, 72);
+  context.strokeRect(x, y, width, height);
+
+  const stamp = snapshot.scoreStamp;
+  if (stamp) {
+    const scale = Math.min((width - 2) / stamp.naturalWidth, (height - 2) / stamp.naturalHeight);
+    const stampWidth = stamp.naturalWidth * scale;
+    const stampHeight = stamp.naturalHeight * scale;
+    context.drawImage(stamp, x + (width - stampWidth) / 2, y + (height - stampHeight) / 2, stampWidth, stampHeight);
+    return;
+  }
 
   drawPixelText(tr(`第${snapshot.round}局`), 159, 139, {size: 12});
   drawPixelText(tr(`AC ${snapshot.scores.AC}点`), 159, 159, {size: 12, color: palette.acText});
@@ -255,7 +265,7 @@ function drawScene() {
   latestSnapshot.pieces.forEach(drawPiece);
   latestSnapshot.pieces.forEach(drawMoveNumber);
 
-  if (!latestSnapshot.backgroundOnly && !latestSnapshot.hideCenterPanel) {
+  if (!latestSnapshot.backgroundOnly) {
     drawCenterPanel(latestSnapshot);
     drawSeatLabels(latestSnapshot);
   }

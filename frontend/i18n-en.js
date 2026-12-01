@@ -546,7 +546,7 @@
     "AIに質問": "Ask AI",
     "スタンプ": "Stamps",
     "スタンプ一覧": "Stamp List",
-    "中央に大きく表示": "Show large in the center",
+    "点数欄に表示": "Show in the score panel",
     "中央表示するスタンプを選んでください。": "Choose a stamp to show in the center.",
     "中央表示は対局を開始した部屋の着席者が使えます。": "Take a seat in a game that has started to send a center stamp.",
     "スタンプの中央表示には、有効な有料会員でログインしてください。": "Sign in with an active paid membership to send a center stamp.",

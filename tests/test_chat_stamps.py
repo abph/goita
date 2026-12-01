@@ -86,6 +86,15 @@ def test_live_stamp_spans_the_second_and_third_receive_and_attack_slots() -> Non
     assert "const BOARD_STAMP_DISPLAY_MS = 2000;" in HTML
 
 
+def test_paid_stamp_uses_the_score_panel_bounds() -> None:
+    score = HTML.split("\n    .center-score {", 1)[1].split("}", 1)[0]
+    stamp = HTML.split("\n    .live-board-center-stamp {", 1)[1].split("}", 1)[0]
+    assert "grid-row: 4 / 6" in score and "grid-column: 4 / 6" in score
+    assert "grid-area: 4 / 4 / 6 / 6" in stamp
+    assert "#board:has(.live-board-center-stamp) .center-score {" in HTML
+    assert 'uiText("点数欄に表示")' in HTML
+
+
 async def _test_stamp_delivery() -> None:
     app_module.setup_main_rooms()
     main_id = next(iter(app_module.MAIN_ROOM_NAMES))

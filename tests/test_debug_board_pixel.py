@@ -11,7 +11,7 @@ def test_pixel_board_is_available_in_private_and_debug_rooms() -> None:
 
     assert 'id="boardPixel"' in html
     assert 'id="boardPixelCanvas"' in html
-    assert 'import("/static/boardPixel.js?v=20261202center-stamp")' in html
+    assert 'import("/static/boardPixel.js?v=20261202score-stamp")' in html
     assert "setBoardViewControl('pixel-color')" in html
     assert "setBoardViewControl('pixel-mono')" in html
     assert 'if (mode === "pixel") return "pixel-color"' in html
@@ -43,7 +43,7 @@ def test_pixel_board_uses_low_resolution_canvas_and_public_snapshot() -> None:
     assert 'theme === "mono" ? palettes.mono : palettes.color' in board_module
     assert "function renderToCanvas(snapshot, targetCanvas" in board_module
     assert "targetContext.drawImage(canvas, 0, 0, SIZE, SIZE)" in board_module
-    assert "if (!latestSnapshot.backgroundOnly && !latestSnapshot.hideCenterPanel)" in board_module
+    assert "if (!latestSnapshot.backgroundOnly)" in board_module
     assert 'board: "#ffffff"' in board_module
     assert 'humanPiece: "#ffffff"' in board_module
     assert 'hiddenPiece: "#ffffff"' in board_module

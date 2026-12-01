@@ -22,6 +22,7 @@ let labelLayer = null;
 let passLayer = null;
 const boardStampTextures = new Map();
 let scoreLayer = null;
+let scoreStamp = null;
 let resizeObserver = null;
 let available = null;
 let visible = false;
@@ -1281,10 +1282,6 @@ function removeBoardFeedback(marker) {
     object.material?.dispose();
   });
   marker.userData.ownedTexture?.dispose();
-  if (marker.userData.feedbackKey === "stamp-center") {
-    labelLayer.visible = true;
-    scoreLayer.visible = true;
-  }
   renderFrame();
 }
 
@@ -1352,34 +1349,6 @@ function showBoardStamp(phys, cells, asset, duration) {
   return true;
 }
 
-function showCenterStamp(image) {
-  if (!ensureRenderer() || !passLayer) return;
-  if (passLayer.children.some(marker => marker.userData.feedbackKey === "stamp-center")) return;
-
-  const surface = document.createElement("canvas");
-  surface.width = surface.height = 512;
-  const context = surface.getContext("2d");
-  if (!context) return;
-  const scale = 512 / Math.max(image.naturalWidth, image.naturalHeight);
-  const width = image.naturalWidth * scale;
-  const height = image.naturalHeight * scale;
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, 512, 512);
-  context.drawImage(image, (512 - width) / 2, (512 - height) / 2, width, height);
-
-  const texture = new THREE.CanvasTexture(surface);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const marker = boardFeedbackPlane(texture, 4.5, 4.5, "A", 4 * 1.04, 4 * 1.04);
-  marker.position.y = BOARD_TOP_Y + 0.025;
-  marker.renderOrder = 43;
-  marker.userData.ownedTexture = texture;
-  marker.userData.feedbackKey = "stamp-center";
-  labelLayer.visible = false;
-  scoreLayer.visible = false;
-  passLayer.add(marker);
-  renderFrame();
-}
-
 function createFloatingScore(snapshot) {
   const width = 1024;
   const height = 360;
@@ -1389,21 +1358,28 @@ function createFloatingScore(snapshot) {
   const context = textureCanvas.getContext("2d");
   context.clearRect(0, 0, width, height);
 
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.shadowColor = "rgba(55, 27, 11, 0.72)";
-  context.shadowBlur = 8;
-  context.shadowOffsetY = 4;
+  if (scoreStamp) {
+    const scale = Math.min(width / scoreStamp.naturalWidth, height / scoreStamp.naturalHeight);
+    const stampWidth = scoreStamp.naturalWidth * scale;
+    const stampHeight = scoreStamp.naturalHeight * scale;
+    context.drawImage(scoreStamp, (width - stampWidth) / 2, (height - stampHeight) / 2, stampWidth, stampHeight);
+  } else {
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.shadowColor = "rgba(55, 27, 11, 0.72)";
+    context.shadowBlur = 8;
+    context.shadowOffsetY = 4;
 
-  context.fillStyle = "#ffe7ad";
-  context.font = '800 68px "Yu Kyokasho", "Yu Mincho", serif';
-  context.fillText(tr(`第 ${snapshot.round} 局`), width / 2, 58);
+    context.fillStyle = "#ffe7ad";
+    context.font = '800 68px "Yu Kyokasho", "Yu Mincho", serif';
+    context.fillText(tr(`第 ${snapshot.round} 局`), width / 2, 58);
 
-  context.font = '900 98px "Yu Kyokasho", "Yu Mincho", serif';
-  context.fillStyle = "#ffd08c";
-  context.fillText(tr(`AC  ${snapshot.scores.AC}点`), width / 2, 170);
-  context.fillStyle = "#bfe1ff";
-  context.fillText(tr(`BD  ${snapshot.scores.BD}点`), width / 2, 292);
+    context.font = '900 98px "Yu Kyokasho", "Yu Mincho", serif';
+    context.fillStyle = "#ffd08c";
+    context.fillText(tr(`AC  ${snapshot.scores.AC}点`), width / 2, 170);
+    context.fillStyle = "#bfe1ff";
+    context.fillText(tr(`BD  ${snapshot.scores.BD}点`), width / 2, 292);
+  }
 
   const texture = new THREE.CanvasTexture(textureCanvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1430,9 +1406,23 @@ function createFloatingScore(snapshot) {
   return score;
 }
 
+function rebuildScore(snapshot) {
+  clearLayer(scoreLayer, true);
+  if (snapshot.isStarted || snapshot.finished) {
+    scoreLayer.add(createFloatingScore(snapshot));
+  }
+}
+
+function setScoreStamp(stamp) {
+  if (scoreStamp === stamp) return;
+  scoreStamp = stamp;
+  if (!visible || !latestSnapshot) return;
+  rebuildScore(latestSnapshot);
+  renderFrame();
+}
+
 function rebuildLabels(snapshot) {
   clearLayer(labelLayer, true);
-  clearLayer(scoreLayer, true);
   labelDisposables.length = 0;
 
   const namePositions = {
@@ -1462,9 +1452,7 @@ function rebuildLabels(snapshot) {
     labelLayer.add(sprite);
   });
 
-  if (snapshot.isStarted || snapshot.finished) {
-    scoreLayer.add(createFloatingScore(snapshot));
-  }
+  rebuildScore(snapshot);
 }
 
 function animatePieces(now) {
@@ -1536,7 +1524,7 @@ window.goitaBoard3D = {
   showPass,
   clearPass,
   showBoardStamp,
-  showCenterStamp,
+  setScoreStamp,
   clearBoardFeedback,
   getCanvas: () => canvas,
 };
