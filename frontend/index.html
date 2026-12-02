@@ -7499,7 +7499,7 @@
 <script src="/static/soloDiscord.js?v=20261020a"></script>
 <script src="/static/survey.js?v=20260919a"></script>
 <script type="module">
-  import("/static/board3d.js?v=20261202stamp-bubble").catch((error) => {
+  import("/static/board3d.js?v=20261202animated-next").catch((error) => {
     window.goitaBoard3DLoadError = String(error?.message || error || "3D盤面を読み込めませんでした。");
     console.warn("3D board module failed to load:", error);
     window.dispatchEvent(new CustomEvent("goita-board3d-ready"));
@@ -10034,7 +10034,7 @@ const CHAT_STAMP_DEFINITIONS = Object.freeze([
   { id: "nice", label: "ナイス！", emoji: "👍" },
   { id: "sorry", label: "ごめん！", emoji: "💦" },
   { id: "surprised", label: "えっ！？", emoji: "!?" },
-  { id: "next", label: "次いこう", emoji: "👍" },
+  { id: "next", label: "次いこう", emoji: "👍", frames: 6, frameMs: 180 },
   { id: "happy", label: "やった！", emoji: "✨" },
   { id: "leave_it", label: "あとはまかせた！", emoji: "🫡" },
   { id: "got_me", label: "やられた！", emoji: "😅" },
@@ -10043,6 +10043,7 @@ const CHAT_STAMP_DEFINITIONS = Object.freeze([
 ]);
 const PUBLIC_CHAT_STAMP_IDS = new Set(["greeting", "thanks", "thinking", "nice", "sorry", "surprised", "next"]);
 const CHAT_STAMP_ASSET_VERSION = "20260915a";
+const chatStampAnimationLoads = new Map();
 let desktopRoomChatHeightObserver = null;
 let desktopRoomLogHeightObserver = null;
 let gatheringWaitingRoomHeightObserver = null;
@@ -16233,7 +16234,39 @@ function chatStampDefinition(stampId){
 }
 
 function chatStampImageSrc(definition){
+  if(definition.frames) return chatStampFrameSrc(definition, 1);
   return `/static/stamps/${encodeURIComponent(definition.asset || definition.id)}.png?v=${CHAT_STAMP_ASSET_VERSION}`;
+}
+
+function chatStampFrameSrc(definition, frameNumber){
+  return `/static/stamps/${encodeURIComponent(definition.id)}-animation-${frameNumber}.webp?v=20261202a`;
+}
+
+function playChatStampAnimation(definition, drawFrame, isActive){
+  if(!definition.frames || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+  let load = chatStampAnimationLoads.get(definition.id);
+  if(!load){
+    load = Promise.all(Array.from({length: definition.frames}, (_, index) => new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = chatStampFrameSrc(definition, index + 1);
+    }))).catch(() => {
+      chatStampAnimationLoads.delete(definition.id);
+      return [];
+    });
+    chatStampAnimationLoads.set(definition.id, load);
+  }
+
+  load.then(frames => {
+    if(!frames.length) return;
+    function draw(index){
+      if(!isActive()) return;
+      drawFrame(frames[index]);
+      if(index + 1 < frames.length) setTimeout(() => draw(index + 1), definition.frameMs);
+    }
+    draw(0);
+  });
 }
 
 function buildChatStampVisual(definition, owner, decorative = false){
@@ -16273,7 +16306,7 @@ function buildChatStampVisual(definition, owner, decorative = false){
   return visual;
 }
 
-function buildChatStampCard(stampId){
+function buildChatStampCard(stampId, animate = false){
   const definition = chatStampDefinition(stampId);
   if(!definition) return null;
   const card = document.createElement("div");
@@ -16284,7 +16317,12 @@ function buildChatStampCard(stampId){
   label.className = "chat-stamp-label";
   label.textContent = uiText(definition.label);
 
-  card.append(buildChatStampVisual(definition, card), label);
+  const visual = buildChatStampVisual(definition, card);
+  card.append(visual, label);
+  if(animate && definition.frames){
+    const image = visual.querySelector("img");
+    if(image) playChatStampAnimation(definition, frame => { image.src = frame.src; }, () => image.isConnected);
+  }
   return card;
 }
 
@@ -16315,6 +16353,8 @@ function renderChatItems(box, messages, isMine = null){
   ]);
   if(box._chatRenderKey === renderKey) return;
   box._chatRenderKey = renderKey;
+  const lastStampTs = box._chatLastStampTs;
+  box._chatLastStampTs = Math.max(0, ...messages.filter(item => item?.message_type === "stamp").map(chatItemTimeValue));
   box.replaceChildren();
   if(messages.length === 0){
     const empty = document.createElement("div");
@@ -16345,7 +16385,7 @@ function renderChatItems(box, messages, isMine = null){
 
     row.appendChild(meta);
     const stampCard = item?.message_type === "stamp"
-      ? buildChatStampCard(item?.stamp_id)
+      ? buildChatStampCard(item?.stamp_id, lastStampTs !== undefined && chatItemTimeValue(item) > lastStampTs)
       : null;
     if(stampCard){
       row.classList.add("stamp");
@@ -16440,6 +16480,8 @@ function renderChat(state){
   const roomChanged = renderChat.roomId !== gid;
   if(roomChanged){
     renderChat.roomId = gid;
+    box._chatLastStampTs = undefined;
+    box._chatRenderKey = undefined;
     lastChatCount = serverMessages.length;
     lastChatToastCount = serverMessages.length;
   } else if(serverMessages.length > lastChatToastCount) {
@@ -18717,8 +18759,11 @@ function showBoardStamp(seat, definition) {
   if(!slots || document.body.classList.contains("shared-kifu-board-active")) return;
   const cells = [...slots.receive.slice(1, 3), ...slots.attack.slice(1, 3)];
   const asset = chatStampImageSrc(definition);
+  const animate = definition.frames
+    ? (drawFrame, isActive) => playChatStampAnimation(definition, drawFrame, isActive)
+    : undefined;
   if(document.body.classList.contains("board-view-3d")
-      && window.goitaBoard3D?.showBoardStamp?.(phys, cells, asset, BOARD_STAMP_DISPLAY_MS)) return;
+      && window.goitaBoard3D?.showBoardStamp?.(phys, cells, asset, BOARD_STAMP_DISPLAY_MS, animate)) return;
 
   const effects = activeBoardSlotEffects();
   if(!effects) return;
@@ -18732,6 +18777,7 @@ function showBoardStamp(seat, definition) {
   effects.querySelector(`.live-board-seat-stamp[data-stamp-seat="${phys}"]`)?.remove();
   effects.appendChild(stamp);
   setTimeout(() => stamp.remove(), BOARD_STAMP_DISPLAY_MS);
+  animate?.(frame => { stamp.src = frame.src; }, () => stamp.isConnected);
 }
 
 function centerBoardStampIsAllowed() {
@@ -18768,11 +18814,18 @@ function showCenterBoardStamp(seat, definition) {
     bubble.className = "live-board-center-stamp";
     bubble.dataset.stampPhys = getSeatToPhys()[seat];
     bubble.appendChild(stamp);
-    liveCenterStamp = {image: stamp, seat, bubble};
+    const center = {image: stamp, seat, bubble};
+    liveCenterStamp = center;
     effects.appendChild(bubble);
     centerStampTimer = setTimeout(clearCenterBoardStamp, BOARD_STAMP_DISPLAY_MS);
     if(document.body.classList.contains("board-view-3d")) window.goitaBoard3D?.setScoreStamp?.(liveCenterStamp);
     if(latestState) renderBoardPixel(latestState);
+    if(definition.frames) playChatStampAnimation(definition, frame => {
+      stamp.src = frame.src;
+      center.image = frame;
+      if(document.body.classList.contains("board-view-3d")) window.goitaBoard3D?.setScoreStamp?.({...center});
+      if(latestState) renderBoardPixel(latestState);
+    }, () => liveCenterStamp === center);
   };
   stamp.onerror = () => {
     if(pendingCenterStamp === stamp) pendingCenterStamp = null;

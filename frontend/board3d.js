@@ -1334,7 +1334,7 @@ function showPass(phys, cells) {
   return true;
 }
 
-function showBoardStamp(phys, cells, asset, duration) {
+function showBoardStamp(phys, cells, asset, duration, playAnimation) {
   if (!ensureRenderer() || !passLayer) return false;
   let texture = boardStampTextures.get(asset);
   if (!texture) {
@@ -1347,6 +1347,18 @@ function showBoardStamp(phys, cells, asset, duration) {
   const marker = boardFeedbackPlane(texture, col, row, phys, 1.94, 1.94);
   marker.renderOrder = 41;
   addBoardFeedback(marker, `stamp-${phys}`, duration);
+  playAnimation?.(image => {
+    let frameTexture = marker.userData.ownedTexture;
+    if (!frameTexture) {
+      frameTexture = new THREE.Texture();
+      frameTexture.colorSpace = THREE.SRGBColorSpace;
+      marker.userData.ownedTexture = frameTexture;
+      marker.material.map = frameTexture;
+    }
+    frameTexture.image = image;
+    frameTexture.needsUpdate = true;
+    renderFrame();
+  }, () => marker.parent === passLayer);
   return true;
 }
 
@@ -1415,9 +1427,11 @@ function rebuildScore(snapshot) {
 
 function setScoreStamp(stamp) {
   if (scoreStamp === stamp) return;
+  const senderChanged = scoreStamp?.seat !== stamp?.seat;
   scoreStamp = stamp;
   if (!visible || !latestSnapshot) return;
-  rebuildLabels(latestSnapshot);
+  if (senderChanged) rebuildLabels(latestSnapshot);
+  else rebuildScore(latestSnapshot);
   renderFrame();
 }
 
