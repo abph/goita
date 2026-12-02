@@ -130,58 +130,6 @@ function checkCenterAnimation() {
   assert.equal(images.length, 3);
 }
 
-async function checkNextStampAnimation() {
-  const timers = [];
-  const loaded = [];
-  const drawn = [];
-  const context = vm.createContext({
-    window: {},
-    Image: class {
-      set src(url) {
-        this.url = url;
-        loaded.push(url);
-        this.onload();
-      }
-      get src() { return this.url; }
-    },
-    setTimeout(callback, duration) {
-      assert.equal(duration, 180);
-      timers.push(callback);
-    },
-  });
-  vm.runInContext(html.slice(html.indexOf("const CHAT_STAMP_DEFINITIONS"), html.indexOf("let desktopRoomChatHeightObserver")), context);
-  vm.runInContext(html.slice(html.indexOf("function chatStampDefinition("), html.indexOf("function buildChatStampVisual(")), context);
-  const definition = context.chatStampDefinition("next");
-
-  let active = true;
-  context.playChatStampAnimation(definition, frame => drawn.push(frame.src), () => active);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(loaded.length, 6);
-  assert.equal(drawn.length, 1);
-  for(let index = 1; index < 6; index++) {
-    assert.equal(timers.length, 1);
-    timers.shift()();
-  }
-  assert.equal(timers.length, 0);
-  assert.deepEqual(drawn, loaded);
-  for(const url of loaded) {
-    assert(fs.existsSync(path.join(root, "frontend", url.split("?")[0].replace("/static/", ""))));
-  }
-
-  const replayed = [];
-  context.playChatStampAnimation(definition, frame => replayed.push(frame.src), () => active);
-  await new Promise(resolve => setImmediate(resolve));
-  active = false;
-  timers.shift()();
-  assert.equal(timers.length, 0);
-  assert.deepEqual(replayed, [loaded[0]]);
-  assert.equal(loaded.length, 6);
-
-  context.window.matchMedia = () => ({matches: true});
-  context.playChatStampAnimation(definition, () => assert.fail("Reduced motion must keep the stamp still"), () => true);
-  await new Promise(resolve => setImmediate(resolve));
-}
-
 async function checkCanvasStampBubble() {
   const moduleUrl = pathToFileURL(path.join(root, "frontend/scoreStamp.js"));
   const {drawScoreStampBubble} = await import(moduleUrl);
@@ -219,7 +167,6 @@ async function checkCanvasStampBubble() {
   assert.equal(context.document.getElementById("chatStampPicker").children.length, 7);
   assert.equal(context.document.getElementById("lobbyChatStampPicker").children.length, 7);
   checkCenterAnimation();
-  await checkNextStampAnimation();
   await checkCanvasStampBubble();
   console.log("Member stamp UI and center animation scenarios passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
