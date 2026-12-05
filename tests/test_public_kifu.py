@@ -89,8 +89,9 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert (await client.post(f"{admin_url}/{post_id}/publish", headers=admin, json={"privacy_checked": True})).status_code == 404
 
             entry = (await client.get(url)).json()["items"][0]
-            assert set(entry) == {"id", "title", "description"}
+            assert set(entry) == {"id", "title", "description", "like_count"}
             assert entry["title"] == "相方との連携" and entry["description"] == ""
+            assert entry["like_count"] == 0
             public = (await client.get(f"{url}/{post_id}")).json()["post"]
             assert public["payload"] == preview
             assert set(preview) == {"anonymous", "dealer", "winner", "gained_score", "score_before", "score_after", "hand", "moves"}
@@ -98,6 +99,26 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             text = json.dumps(public, ensure_ascii=False)
             for secret in ("publisher", "room-identifier", "PRIVATE", saved["id"], payload["player_names"]["B"], "move_times"):
                 assert secret not in text
+
+            like_url = f"/api/member/showcase/{post_id}/like"
+            add_like = {"liked": True}
+            assert (await client.put(like_url, json=add_like)).status_code == 401
+            assert (await client.put(like_url, headers={**other, "Origin": "https://other.example"}, json=add_like)).status_code == 403
+            assert (await client.put(like_url, headers=other, json={"liked": "true"})).status_code == 422
+            retries = await asyncio.gather(*(client.put(like_url, headers=other, json=add_like) for _ in range(2)))
+            assert [result.json() for result in retries] == [{"liked": True, "like_count": 1}] * 2
+            assert (await client.put(like_url, headers=member, json=add_like)).json() == {"liked": True, "like_count": 2}
+            assert (await client.get(url)).json()["items"][0]["like_count"] == 2
+            guest_post = (await client.get(f"{url}/{post_id}")).json()["post"]
+            assert guest_post["like_count"] == 2 and not guest_post["can_like"] and not guest_post["liked"]
+            assert "somebody" not in json.dumps(guest_post)
+            mine = (await client.get(f"{url}/{post_id}", headers=other)).json()["post"]
+            assert mine["can_like"] and mine["liked"]
+            cross_site = (await client.get(f"{url}/{post_id}", headers={**other, "Origin": "https://other.example"})).json()["post"]
+            assert cross_site["like_count"] == 2 and not cross_site["can_like"] and not cross_site["liked"]
+            for _ in range(2):
+                assert (await client.put(like_url, headers=other, json={"liked": False})).json() == {"liked": False, "like_count": 1}
+            assert not (await client.get(f"{url}/{post_id}", headers=other)).json()["post"]["liked"]
 
             assert (await client.delete(f"/api/member/showcase/{post_id}", headers=other)).status_code == 404
             # A pre-upgrade submission stays private and can be published by its
@@ -108,6 +129,7 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert (await client.post(f"/api/member/kifu/{saved['id']}/delete", headers=member)).status_code == 200
             assert (await client.get(url)).json()["items"] == []
             assert (await client.get(f"{url}/{post_id}")).status_code == 404
+            assert (await client.put(like_url, headers=other, json=add_like)).status_code == 404
             assert (await client.get("/api/member/showcase", headers=member)).json()["items"][0]["status"] == "pending"
             draft_url = f"/api/member/showcase/{post_id}"
             assert (await client.get(f"{draft_url}/preview", headers=other)).status_code == 404
@@ -118,6 +140,9 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert published["title"] == "相方との連携" and published["description"] == ""
             assert (await client.delete(f"/api/member/showcase/{post_id}", headers=member)).status_code == 200
             assert (await client.get(f"{url}/{post_id}")).status_code == 404
+            assert (await client.put(like_url, headers=member, json=add_like)).status_code == 404
+            with members._db() as db:
+                assert not db.execute("SELECT 1 FROM public_kifu_likes WHERE post_id = ?", (post_id,)).fetchone()
             assert (await client.get(url)).json()["items"] == []
 
             stored = (await client.post(save_url, headers=member, json={"game_id": room_id, "client_id": "browser-member"})).json()["record"]

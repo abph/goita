@@ -48,16 +48,20 @@
     return row;
   }
 
-  function openView(name, title) {
+  function openView(name, title, back = null) {
     view = name;
     const current = ++revision;
     const header = byId("publicKifuDialogTitle");
     header.removeAttribute("data-i18n-ignore");
     header.textContent = uiText(title);
+    const backButton = byId("publicKifuDialogBack");
+    backButton.hidden = !back;
+    backButton.onclick = back;
     content.replaceChildren();
     status.textContent = uiText("棋譜を読み込んでいます。");
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
+    if (back) backButton.focus({preventScroll: true});
     return current;
   }
 
@@ -72,12 +76,50 @@
     wrap.append(board);
     content.append(wrap);
     renderResearchKifuBoard(payload, {container: board});
-    return board;
+  }
+
+  function showLikeControl(post, current) {
+    let liked = post.liked === true;
+    let saving = false;
+    const icon = element("span", null, "public-kifu-like-icon");
+    icon.setAttribute("aria-hidden", "true");
+    const count = element("span");
+    count.setAttribute("aria-live", "polite");
+    const control = button(null, async () => {
+      if (saving) return;
+      saving = true;
+      control.setAttribute("aria-busy", "true");
+      status.textContent = "";
+      try {
+        const result = await api(`/api/member/showcase/${encodeURIComponent(post.id)}/like`, {
+          method: "PUT", body: JSON.stringify({liked: !liked}),
+        });
+        if (isCurrent(current)) render(result.liked, result.like_count);
+      } catch (error) {
+        if (isCurrent(current)) status.textContent = uiText(error.message);
+      } finally {
+        saving = false;
+        control.removeAttribute("aria-busy");
+      }
+    });
+    function render(pressed, total) {
+      liked = pressed;
+      icon.textContent = liked ? "♥" : "♡";
+      count.textContent = String(total ?? 0);
+      control.setAttribute("aria-pressed", String(liked));
+    }
+    control.className = "public-kifu-like";
+    control.disabled = post.can_like !== true;
+    control.append(icon, element("span", "いいね"), count);
+    render(liked, post.like_count);
+    const actions = element("div", null, "public-kifu-like-actions");
+    actions.append(control);
+    if (control.disabled) actions.append(element("span", "ログインするといいねできます。", "research-kifu-item-meta"));
+    content.append(actions);
   }
 
   async function openPost(id, back) {
-    const current = openView("public", "みんなの棋譜");
-    if (back) content.append(button("一覧に戻る", back));
+    const current = openView("public", "みんなの棋譜", back);
     try {
       const {post} = await api(`/api/public-kifu/${encodeURIComponent(id)}`);
       if (!isCurrent(current)) return;
@@ -85,40 +127,8 @@
       title.setAttribute("data-i18n-ignore", "");
       title.textContent = post.description ? post.title : uiText(post.title);
       if (post.description) content.append(userText("p", post.description, "public-kifu-comment"));
-      const board = showBoard(post.payload);
-      const replayStatus = element("p");
-      replayStatus.setAttribute("role", "status");
-      let replayRun = 0;
-      let playing = false;
-      const replay = button("棋譜再生", async () => {
-        const run = ++replayRun;
-        if (playing) {
-          playing = false;
-          replay.textContent = uiText("棋譜再生");
-          replayStatus.textContent = "";
-          renderResearchKifuBoard(post.payload, {container: board});
-          return;
-        }
-        playing = true;
-        replay.textContent = uiText("停止");
-        replayStatus.textContent = uiText("棋譜を再生しています。");
-        renderResearchKifuBoard(post.payload, {container: board, rows: [], finished: false, hideHands: true});
-        let wait = 620;
-        for (const frame of researchKifuReplayFrames(post.payload)) {
-          await new Promise(resolve => setTimeout(resolve, wait));
-          if (!isCurrent(current) || run !== replayRun) return;
-          renderResearchKifuBoard(post.payload, {container: board, rows: frame.rows, finished: false,
-            hideHands: true, latestAction: frame.latestAction});
-          wait = frame.delay;
-        }
-        await new Promise(resolve => setTimeout(resolve, 760));
-        if (!isCurrent(current) || run !== replayRun) return;
-        playing = false;
-        renderResearchKifuBoard(post.payload, {container: board});
-        replay.textContent = uiText("もう一度再生");
-        replayStatus.textContent = uiText("再生が終了しました。");
-      });
-      content.append(replay, replayStatus);
+      showBoard(post.payload);
+      showLikeControl(post, current);
       status.textContent = "";
     } catch (error) {
       if (isCurrent(current)) status.textContent = uiText(error.message);
@@ -137,16 +147,22 @@
       for (const post of items) {
         const row = postRow(post, own);
         list.append(row);
+        const controls = element("div", null, "public-kifu-list-controls");
+        row.append(controls);
+        if (!own || post.status === "published") {
+          const tally = element("span", null, "public-kifu-like-count");
+          tally.textContent = `${uiText("いいね")} ${post.like_count ?? 0}`;
+          controls.append(tally);
+        }
         if (!own) {
           const inspect = button("棋譜を見る", () => {
             const position = {id: post.id, top: dialog.scrollTop};
             void openPost(post.id, () => openList(false, offset, position));
           });
           if (restore?.id === post.id) restoreFocus = inspect;
-          row.append(inspect);
+          controls.append(inspect);
           continue;
         }
-        const controls = element("div", null, "public-kifu-list-controls");
         if (post.status === "pending") {
           controls.append(button("棋譜を公開する", () => openDraftPublication(post.id)));
         }
@@ -163,7 +179,6 @@
             control.disabled = false;
           }
         }));
-        row.append(controls);
       }
       const pagination = element("div", null, "public-kifu-pagination");
       if (offset) pagination.append(button("前へ", () => openList(own, offset - pageSize)));

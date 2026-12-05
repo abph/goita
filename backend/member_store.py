@@ -151,6 +151,12 @@ class MemberStore:
                         UNIQUE (member_id, payload_json)
                     );
                     CREATE INDEX IF NOT EXISTS public_kifu_posts_published ON public_kifu_posts(published_at DESC, id DESC);
+                    CREATE TABLE IF NOT EXISTS public_kifu_likes (
+                        post_id TEXT NOT NULL REFERENCES public_kifu_posts(id) ON DELETE CASCADE,
+                        member_id TEXT NOT NULL REFERENCES members(member_id) ON DELETE CASCADE,
+                        PRIMARY KEY (post_id, member_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS public_kifu_likes_member ON public_kifu_likes(member_id);
                     CREATE TABLE IF NOT EXISTS member_kifu_settings (
                         member_id TEXT PRIMARY KEY REFERENCES members(member_id) ON DELETE CASCADE,
                         auto_save INTEGER NOT NULL DEFAULT 0

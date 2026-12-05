@@ -7,7 +7,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import Field, StrictBool
 
-from backend.member_api import MEMBER_COOKIE, MemberInput, PrivateRoute
+from backend.member_api import MEMBER_COOKIE, MemberInput, PrivateRoute, require_member_origin
+from backend.member_store import MemberError
 from goita_ai2.constants import ALL_SEATS, PIECE_KANJI
 
 
@@ -25,6 +26,10 @@ PUBLIC_HIGHLIGHTS = {
 class Publication(MemberInput):
     highlight: str = Field(min_length=1, max_length=24)
     confirmed: StrictBool
+
+
+class LikeInput(MemberInput):
+    liked: StrictBool
 
 
 def public_board(payload):
@@ -78,7 +83,7 @@ def _preview(board):
 
 
 def _post(row, *, detail=False, status=False):
-    post = {key: row[key] for key in ("id", "title", "description")}
+    post = {key: row[key] for key in ("id", "title", "description", "like_count")}
     if detail:
         post["payload"] = json.loads(row["payload_json"])
     if status:
@@ -90,24 +95,37 @@ def create_public_kifu_router(library, require_admin):
     router = APIRouter()
     private = APIRouter(route_class=PrivateRoute)
     members = library.members
+    like_count = "(SELECT COUNT(*) FROM public_kifu_likes WHERE post_id = public_kifu_posts.id) AS like_count"
 
     def token(request):
         return request.cookies.get(MEMBER_COOKIE, "")
 
     def page(where, args, sort, limit, offset, *, status=False):
         with members._db() as db:
-            rows = db.execute(f"""SELECT id, title, description, published_at FROM public_kifu_posts
+            rows = db.execute(f"""SELECT id, title, description, published_at, {like_count} FROM public_kifu_posts
                                   WHERE {where} ORDER BY {sort}, id DESC LIMIT ? OFFSET ?""",
                               (*args, limit + 1, offset)).fetchall()
         return {"items": [_post(row, status=status) for row in rows[:limit]], "has_more": len(rows) > limit}
 
-    def get_post(post_id, *, public=False):
+    def get_post(post_id, *, public=False, session=""):
         with members._db() as db:
-            row = db.execute("""SELECT * FROM public_kifu_posts
-                                WHERE id = ? AND (? = 0 OR published_at IS NOT NULL)""", (post_id, public)).fetchone()
+            member_id = ""
+            if public and session:
+                try:
+                    member_id = library._owner(db, session)
+                except MemberError:
+                    pass
+            row = db.execute(f"""SELECT public_kifu_posts.*, {like_count},
+                                 EXISTS(SELECT 1 FROM public_kifu_likes
+                                        WHERE post_id = public_kifu_posts.id AND member_id = ?) AS liked
+                                 FROM public_kifu_posts WHERE id = ? AND (? = 0 OR published_at IS NOT NULL)""",
+                             (member_id, post_id, public)).fetchone()
         if row is None:
             raise HTTPException(404, "紹介棋譜が見つかりません。", headers={"Cache-Control": "no-store"})
-        return _post(row, detail=True, status=not public)
+        post = _post(row, detail=True, status=not public)
+        if public:
+            post.update(can_like=bool(member_id), liked=bool(row["liked"]))
+        return post
 
     @router.get("/api/public-kifu")
     def public_list(response: Response, limit: int = Query(3, ge=1, le=24), offset: int = Query(0, ge=0)):
@@ -115,9 +133,15 @@ def create_public_kifu_router(library, require_admin):
         return page("published_at IS NOT NULL", (), "published_at DESC", limit, offset)
 
     @router.get("/api/public-kifu/{post_id}")
-    def public_detail(post_id: str, response: Response):
+    def public_detail(post_id: str, request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return {"post": get_post(post_id, public=True)}
+        session = ""
+        try:
+            require_member_origin(request)
+            session = token(request)
+        except HTTPException:
+            pass  # A public viewer can still read the aggregate count.
+        return {"post": get_post(post_id, public=True, session=session)}
 
     @private.post("/api/member/kifu/{record_id}/showcase-preview")
     def preview(record_id: str, request: Request):
@@ -183,6 +207,21 @@ def create_public_kifu_router(library, require_admin):
         if not removed:
             raise HTTPException(404, "紹介棋譜が見つかりません。")
         return {"ok": True}
+
+    @private.put("/api/member/showcase/{post_id}/like")
+    def set_like(post_id: str, data: LikeInput, request: Request):
+        with members._db(write=True) as db:
+            owner = library._owner(db, token(request))
+            if not db.execute("SELECT 1 FROM public_kifu_posts WHERE id = ? AND published_at IS NOT NULL",
+                              (post_id,)).fetchone():
+                raise HTTPException(404, "紹介棋譜が見つかりません。")
+            if data.liked:
+                db.execute("""INSERT INTO public_kifu_likes(post_id, member_id) VALUES (?, ?)
+                              ON CONFLICT(post_id, member_id) DO NOTHING""", (post_id, owner))
+            else:
+                db.execute("DELETE FROM public_kifu_likes WHERE post_id = ? AND member_id = ?", (post_id, owner))
+            count = db.execute("SELECT COUNT(*) FROM public_kifu_likes WHERE post_id = ?", (post_id,)).fetchone()[0]
+        return {"liked": data.liked, "like_count": count}
 
     @private.get("/admin/api/public-kifu")
     def admin_list(request: Request, status: Literal["pending", "published"] = "published",
