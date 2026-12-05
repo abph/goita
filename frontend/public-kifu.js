@@ -38,27 +38,14 @@
     return data;
   }
 
-  function postRow(post, label, action, showStatus = false) {
+  function postRow(post, showStatus = false) {
     const row = element("li");
     const details = element("div");
-    details.append(userText("strong", post.title), userText("p", post.description, "public-kifu-comment"));
-    if (showStatus) details.append(element("p", post.status === "published" ? "掲載中" : "確認待ち"));
-    row.append(details, button(label, action));
+    details.append(userText("strong", post.description ? post.title : uiText(post.title)));
+    if (post.description) details.append(userText("p", post.description, "public-kifu-comment"));
+    if (showStatus) details.append(element("p", post.status === "published" ? "掲載中" : "公開前"));
+    row.append(details);
     return row;
-  }
-
-  async function loadLobby() {
-    const list = byId("publicKifuLobbyList");
-    const indicator = byId("publicKifuLobbyStatus");
-    const more = byId("publicKifuMore");
-    try {
-      const {items, has_more} = await api("/api/public-kifu");
-      list.replaceChildren(...items.map(post => postRow(post, "棋譜を見る", () => openPost(post.id))));
-      more.hidden = !has_more;
-      indicator.textContent = items.length ? "" : uiText("まだ紹介された棋譜はありません。");
-    } catch (error) {
-      indicator.textContent = uiText(error.message);
-    }
   }
 
   function openView(name, title) {
@@ -90,13 +77,14 @@
 
   async function openPost(id, back) {
     const current = openView("public", "みんなの棋譜");
+    if (back) content.append(button("一覧に戻る", back));
     try {
       const {post} = await api(`/api/public-kifu/${encodeURIComponent(id)}`);
       if (!isCurrent(current)) return;
       const title = byId("publicKifuDialogTitle");
       title.setAttribute("data-i18n-ignore", "");
-      title.textContent = post.title;
-      content.append(userText("p", post.description, "public-kifu-comment"));
+      title.textContent = post.description ? post.title : uiText(post.title);
+      if (post.description) content.append(userText("p", post.description, "public-kifu-comment"));
       const board = showBoard(post.payload);
       const replayStatus = element("p");
       replayStatus.setAttribute("role", "status");
@@ -131,14 +119,13 @@
         replayStatus.textContent = uiText("再生が終了しました。");
       });
       content.append(replay, replayStatus);
-      if (back) content.append(button("一覧に戻る", back));
       status.textContent = "";
     } catch (error) {
       if (isCurrent(current)) status.textContent = uiText(error.message);
     }
   }
 
-  async function openList(own = false, offset = 0) {
+  async function openList(own = false, offset = 0, restore = null) {
     const current = openView(own ? "member" : "public", own ? "自分が紹介した棋譜" : "みんなの棋譜");
     const path = own ? "/api/member/showcase" : "/api/public-kifu";
     try {
@@ -146,75 +133,102 @@
       if (!isCurrent(current)) return;
       if (offset && !items.length) return openList(own, Math.max(0, offset - pageSize));
       const list = element("ul", null, "public-kifu-list");
+      let restoreFocus;
       for (const post of items) {
+        const row = postRow(post, own);
+        list.append(row);
         if (!own) {
-          list.append(postRow(post, "棋譜を見る", () => openPost(post.id, () => openList(false, offset))));
+          const inspect = button("棋譜を見る", () => {
+            const position = {id: post.id, top: dialog.scrollTop};
+            void openPost(post.id, () => openList(false, offset, position));
+          });
+          if (restore?.id === post.id) restoreFocus = inspect;
+          row.append(inspect);
           continue;
         }
-        list.append(postRow(post, "取り下げる", async event => {
+        const controls = element("div", null, "public-kifu-list-controls");
+        if (post.status === "pending") {
+          controls.append(button("棋譜を公開する", () => openDraftPublication(post.id)));
+        }
+        controls.append(button("取り下げる", async event => {
           if (!confirm(uiText("この棋譜の紹介を取り下げますか？"))) return;
           const control = event.currentTarget;
           control.disabled = true;
           try {
             await api(`${path}/${encodeURIComponent(post.id)}`, {method: "DELETE"});
-            void loadLobby();
             if (isCurrent(current)) void openList(true, offset);
           } catch (error) {
             if (isCurrent(current)) status.textContent = uiText(error.message);
           } finally {
             control.disabled = false;
           }
-        }, true));
+        }));
+        row.append(controls);
       }
       const pagination = element("div", null, "public-kifu-pagination");
       if (offset) pagination.append(button("前へ", () => openList(own, offset - pageSize)));
       if (has_more) pagination.append(button("次へ", () => openList(own, offset + pageSize)));
       content.append(list, pagination);
       status.textContent = items.length ? "" : uiText("まだ紹介された棋譜はありません。");
+      if (restore) {
+        restoreFocus?.focus({preventScroll: true});
+        dialog.scrollTop = restore.top;
+      }
     } catch (error) {
       if (isCurrent(current)) status.textContent = uiText(error.message);
     }
   }
 
-  async function openSubmission(recordId) {
-    const current = openView("member", "この棋譜を紹介する");
+  function openSubmission(recordId) {
     const path = `/${encodeURIComponent(recordId)}/showcase`;
+    return openPublication(() => researchKifuApi(`${path}-preview`), data => researchKifuApi(path, data));
+  }
+
+  function openDraftPublication(id) {
+    const path = `/api/member/showcase/${encodeURIComponent(id)}`;
+    return openPublication(() => api(`${path}/preview`), data => api(`${path}/publish`, {
+      method: "POST", body: JSON.stringify(data),
+    }));
+  }
+
+  async function openPublication(loadPreview, publish) {
+    const current = openView("member", "この棋譜を紹介する");
     try {
-      const {payload} = await researchKifuApi(`${path}-preview`);
+      const {payload, highlights} = await loadPreview();
       if (!isCurrent(current)) return;
       const form = element("form", null, "public-kifu-form");
-      const titleLabel = element("label", "公開タイトル");
-      const title = element("input");
-      title.type = "text";
-      title.maxLength = 60;
-      title.required = true;
-      titleLabel.append(title);
-      const descriptionLabel = element("label", "紹介文");
-      const description = element("textarea");
-      description.maxLength = 240;
-      description.rows = 3;
-      description.required = true;
-      descriptionLabel.append(description);
-      const confirmLabel = element("label", "掲載後はどなたでも閲覧できます。名前や個人を特定できる情報を書いていないことを確認しました。", "public-kifu-confirm");
+      const highlightLabel = element("label", "見どころ");
+      const highlight = element("select");
+      highlight.required = true;
+      const prompt = element("option", "見どころを選ぶ");
+      prompt.value = "";
+      highlight.append(prompt);
+      for (const [id, label] of Object.entries(highlights)) {
+        const option = element("option", label);
+        option.value = id;
+        highlight.append(option);
+      }
+      highlightLabel.append(highlight);
+      const confirmLabel = element("label", "公開内容を確認しました。公開後はどなたでも閲覧できます。", "public-kifu-confirm");
       const confirmed = element("input");
       confirmed.type = "checkbox";
       confirmed.required = true;
       confirmLabel.prepend(confirmed, " ");
-      const submit = element("button", "掲載を申し込む");
+      const submit = element("button", "棋譜を公開する");
       submit.type = "submit";
-      content.append(element("p", "管理者の確認後、トップページの「みんなの棋譜」に掲載されます。"));
       showBoard(payload);
-      form.append(titleLabel, descriptionLabel, confirmLabel, submit);
+      form.append(highlightLabel, confirmLabel, submit);
       content.append(form);
       status.textContent = "";
       form.addEventListener("submit", async event => {
         event.preventDefault();
         submit.disabled = true;
         try {
-          await researchKifuApi(path, {title: title.value.trim(), description: description.value.trim(), confirmed: confirmed.checked});
+          const post = await publish({highlight: highlight.value, confirmed: confirmed.checked});
           if (!isCurrent(current)) return;
-          content.replaceChildren(button("自分が紹介した棋譜", () => openList(true)));
-          status.textContent = uiText("掲載を申し込みました。管理者の確認をお待ちください。");
+          content.replaceChildren(button("棋譜を見る", () => openPost(post.id, () => openList(true))),
+            button("自分が紹介した棋譜", () => openList(true)));
+          status.textContent = uiText("棋譜を公開しました。");
         } catch (error) {
           if (isCurrent(current)) status.textContent = uiText(error.message);
         } finally {
@@ -226,9 +240,9 @@
     }
   }
 
-  byId("publicKifuMore").addEventListener("click", () => openList());
+  byId("openPublicKifuList").addEventListener("click", () => openList());
   window.goitaPublicKifu = {
-    loadLobby, openSubmission, openMine: () => openList(true),
+    openSubmission, openMine: () => openList(true),
     closeMemberView: () => { if (dialog.open && view === "member") dialog.close(); },
   };
 })();

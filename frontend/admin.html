@@ -750,7 +750,7 @@
           <h2 class="section-heading" id="publicKifuAdminHeading">みんなの棋譜</h2>
           <div class="score-audit-toolbar">
             <label for="publicKifuAdminFilter">表示</label>
-            <select id="publicKifuAdminFilter"><option value="pending">確認待ち</option><option value="published">掲載中</option></select>
+            <select id="publicKifuAdminFilter"><option value="published">掲載中</option><option value="pending">公開前</option></select>
             <button id="publicKifuAdminRefresh" class="button" type="button">更新</button>
           </div>
           <p id="publicKifuAdminStatus" class="status" role="status"></p>
@@ -857,10 +857,8 @@
       <p id="publicKifuReviewDescription" style="overflow-wrap:anywhere; white-space:pre-wrap"></p>
       <div class="score-audit-board-wrap"><div id="publicKifuReviewBoard" class="score-audit-board" aria-label="公開用の盤面"></div></div>
       <p id="publicKifuReviewStatus" class="status" role="status"></p>
-      <label id="publicKifuPrivacyLabel"><input id="publicKifuPrivacyCheck" type="checkbox" style="width:auto"> 名前や日時、配信・大会との照合など、対局者を特定できる情報がないことを確認した</label>
       <div class="score-audit-dialog-actions">
         <button id="publicKifuRemove" class="button danger" type="button" disabled>取り下げる</button>
-        <button id="publicKifuPublish" class="button primary" type="button" disabled>掲載する</button>
       </div>
     </div>
   </dialog>
@@ -984,8 +982,6 @@
       let reviewed = null;
       const dialog = get("publicKifuAdminDialog");
       const result = get("publicKifuReviewStatus");
-      const check = get("publicKifuPrivacyCheck");
-      const publish = get("publicKifuPublish");
       const remove = get("publicKifuRemove");
 
       async function load(pageOffset = 0) {
@@ -1032,11 +1028,7 @@
         description.textContent = "";
         board.replaceChildren();
         result.textContent = "棋譜を読み込んでいます。";
-        get("publicKifuPrivacyLabel").hidden = true;
-        publish.hidden = true;
-        check.checked = false;
-        check.disabled = false;
-        publish.disabled = remove.disabled = true;
+        remove.disabled = true;
         if (!dialog.open) dialog.showModal();
         try {
           const {post} = await api(`${endpoint}/${encodeURIComponent(id)}`, {headers, cache: "no-store"});
@@ -1046,42 +1038,29 @@
           renderScoreAuditBoard(post.payload, {container: board, rows: post.payload.moves});
           reviewed = post;
           result.textContent = "";
-          const pending = post.status === "pending";
-          get("publicKifuPrivacyLabel").hidden = publish.hidden = !pending;
-          remove.textContent = pending ? "掲載しない" : "取り下げる";
           remove.disabled = false;
         } catch (error) {
           if (dialog.open && revision === detailRevision) result.textContent = error.message;
         }
       }
 
-      async function decide(approve) {
-        if (!reviewed || (approve && !check.checked)) return;
-        if (!approve && !confirm(reviewed.status === "pending" ? "この掲載申請を取り下げますか？" : "この棋譜を非公開にしますか？")) return;
+      async function withdraw() {
+        if (!reviewed || !confirm(reviewed.status === "pending" ? "この紹介を取り下げますか？" : "この棋譜を非公開にしますか？")) return;
         const revision = detailRevision;
         const path = `${endpoint}/${encodeURIComponent(reviewed.id)}`;
-        publish.disabled = remove.disabled = check.disabled = true;
+        remove.disabled = true;
         try {
-          if (approve) {
-            await api(`${path}/publish`, {headers, method: "POST", body: JSON.stringify({privacy_checked: true})});
-          } else {
-            await api(path, {headers, method: "DELETE"});
-          }
+          await api(path, {headers, method: "DELETE"});
           if (dialog.open && revision === detailRevision) dialog.close();
           void load(offset);
         } catch (error) {
           if (dialog.open && revision === detailRevision) result.textContent = error.message;
         } finally {
-          if (revision === detailRevision) {
-            check.disabled = remove.disabled = false;
-            publish.disabled = !check.checked;
-          }
+          if (revision === detailRevision) remove.disabled = false;
         }
       }
 
-      check.onchange = () => { publish.disabled = !check.checked; };
-      publish.onclick = () => decide(true);
-      remove.onclick = () => decide(false);
+      remove.onclick = withdraw;
       get("publicKifuAdminRefresh").onclick = () => load(offset);
       get("publicKifuAdminFilter").onchange = () => load();
       get("publicKifuAdminPrevious").onclick = () => load(Math.max(0, offset - limit));

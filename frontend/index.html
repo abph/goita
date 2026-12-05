@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
-  <link rel="stylesheet" href="/static/public-kifu.css?v=2" />
+  <link rel="stylesheet" href="/static/public-kifu.css?v=3" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5821,7 +5821,10 @@
     </div>
     <div class="lobby-room-section-body">
      <div id="lobbyPublicRoomsPanel" class="lobby-room-panel" role="tabpanel" aria-labelledby="lobbyPublicRoomsTab">
-      <p id="lobbyPublicRoomsDescription" class="lobby-room-panel-description">誰でも自由に参加・観戦できる対局室です。</p>
+      <div class="public-kifu-room-intro">
+        <button id="openPublicKifuList" type="button" aria-haspopup="dialog" aria-controls="publicKifuDialog">みんなの棋譜</button>
+        <p id="lobbyPublicRoomsDescription" class="lobby-room-panel-description">誰でも自由に参加・観戦できる対局室です。</p>
+      </div>
       <div id="gatheringLobbyStage" class="gathering-lobby-stage">
       <div id="gatheringLobbyCompact" class="gathering-lobby-compact" hidden>
        <strong>そろうごいた会を開催中です</strong>
@@ -5851,15 +5854,6 @@
       <p id="lobbyFeatureGuideStatus" class="lobby-feature-guide-status" role="status" aria-live="polite" hidden></p>
       <div id="lobbyRoomList" class="room-card-container"></div>
      </div>
-    </div>
-  </section>
-
-  <section id="publicKifuLobby" class="lobby-room-section public-kifu-lobby" aria-labelledby="publicKifuLobbyTitle">
-    <h2 id="publicKifuLobbyTitle">みんなの棋譜</h2>
-    <div class="lobby-room-section-body">
-      <p id="publicKifuLobbyStatus" role="status"></p>
-      <ul id="publicKifuLobbyList" class="public-kifu-list"></ul>
-      <button id="publicKifuMore" type="button" hidden>もっと見る</button>
     </div>
   </section>
 
@@ -7514,8 +7508,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261205public-kifu-button"></script>
-<script src="/static/i18n.js?v=20261205public-kifu-button"></script>
+<script src="/static/i18n-en.js?v=20261205public-kifu-list"></script>
+<script src="/static/i18n.js?v=20261205public-kifu-list"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -9052,7 +9046,7 @@ const SITE_INFO = {
             "運営は、特定のプレイヤーを研究する目的で、その人の棋譜を集めたり、打ち方を分析したりすることは決してありません。",
             "ただし、「ごいたオンライン」と同じように、対局した他のプレイヤーが棋譜を保存し、その棋譜を使って特定のプレイヤーの打ち方を研究することは可能です。",
             "対局中は、ゲームを進行するために手順情報をサーバー上で一時的に保持します。参加者が手動保存または自動保存を利用した場合、棋譜がその参加者の会員専用ライブラリに保存されることがあります。保存された棋譜には、同じ対局に参加した利用者の表示名、手駒および対局手順が含まれる場合があります。",
-            "公開部屋で対局したプレイヤーが掲載を申し込んだ棋譜は、トップページの「みんなの棋譜」で、どなたでも閲覧できる形で公開されることがあります。公開時は対局者をA・B・C・Dで表示し、公開する情報は手駒、手順、その局の得点、投稿タイトルと紹介文に限ります。運営は掲載前に公開用の内容を確認します。対局に参加した方は、お問い合わせから掲載の取り下げを申し出ることができます。",
+            "公開部屋で対局したプレイヤーは、トップページの「みんなの棋譜」に棋譜を公開できます。投稿者が公開内容を確認して公開すると、どなたでも閲覧できます。対局者はA・B・C・Dで表示し、手駒、手順、その局の得点、投稿者が選んだ見どころを公開します。以前に掲載された棋譜には、投稿タイトルと紹介文が含まれる場合があります。対局に参加した方は、お問い合わせから掲載の取り下げを申し出ることができます。",
             "運営は、保存された棋譜を、対象となる本人の同意なく、特定のプレイヤーの対戦研究、人物評価、AI開発、記事などに利用しません。利用者がAI思考レポートや不具合報告として棋譜を提出した場合は、その依頼への対応に必要な範囲で内容を確認します。",
             "そろうごいたでは、サービスの利用傾向を把握するため、個人を直接特定しない分析用IDを用いて、サイトへの訪問、ルームへの入退室、利用時間、利用した機能などを記録する場合があります。これらの利用状況の記録は、サービスの運営中、保存期間を定めず保持する場合があります。個人設定から記録を無効にすると、そのブラウザーの分析用IDに結び付いた記録を削除します。",
             "分析用の記録には、名前、チャット内容、棋譜、手駒、ペア相手、対戦相手の情報を含めません。生のIPアドレスも、マーケティング分析には保存しません。",
@@ -10849,7 +10843,6 @@ async function returnToLobby() {
     document.getElementById("gameView").style.display = "none";
     document.getElementById("lobbyView").style.display = "block";
     window.loadScoreAttackLobbyRanking?.();
-    window.goitaPublicKifu?.loadLobby();
     applyRoomChatPeopleSetting();
     window.goitaLobbyWhisper?.setRoomVisibility?.(false);
     clearRoomBackground();
@@ -19899,10 +19892,9 @@ window.addEventListener("load", async ()=>{
   await fetchRoomList();
   openInitialLobbyChatOnce();
   showLobbyWelcomeToast();
-  window.goitaPublicKifu?.loadLobby();
 });
 </script>
-<script src="/static/public-kifu.js?v=1"></script>
+<script src="/static/public-kifu.js?v=2"></script>
 <script src="/static/vrcSoloCoop.js?v=20261021mixed"></script>
 </body>
 </html>

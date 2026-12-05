@@ -1,5 +1,18 @@
-.public-kifu-lobby > .lobby-room-section-body {
-  padding-bottom: 14px;
+.public-kifu-room-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  margin: 0 12px 12px;
+}
+
+.public-kifu-room-intro #lobbyPublicRoomsDescription { margin: 0; }
+
+.public-kifu-room-intro button {
+  flex: none;
+  padding: 4px 9px;
+  font-size: 12px;
 }
 
 .public-kifu-list {
@@ -38,13 +51,13 @@
 .public-kifu-dialog::backdrop { background: rgb(0 0 0 / 38%); }
 .public-kifu-dialog-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .public-kifu-dialog-header h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
-.public-kifu-dialog [role="status"]:empty, #publicKifuLobbyStatus:empty { display: none; }
+.public-kifu-dialog [role="status"]:empty { display: none; }
 .public-kifu-form { display: grid; gap: 9px; }
 .public-kifu-form label:not(.public-kifu-confirm) { display: grid; gap: 3px; }
-.public-kifu-form input[type="text"], .public-kifu-form textarea { width: 100%; font: inherit; }
-.public-kifu-form textarea { resize: vertical; }
+.public-kifu-form select { width: 100%; font: inherit; }
 .public-kifu-form button { justify-self: start; }
 .public-kifu-pagination { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.public-kifu-list-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 
 .public-kifu-record-tools {
   display: flex;

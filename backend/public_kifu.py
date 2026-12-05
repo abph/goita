@@ -1,8 +1,7 @@
-"""Publish only reviewed, name-free copies of completed public-room rounds."""
+"""Let players publish a projected copy of a completed public-room round."""
 
 import json
 import secrets
-import unicodedata
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -14,16 +13,18 @@ from goita_ai2.constants import ALL_SEATS, PIECE_KANJI
 
 PIECES = frozenset(PIECE_KANJI.values())
 SEAT_INDICES = frozenset(str(index) for index in range(len(ALL_SEATS)))
-
-
-class Submission(MemberInput):
-    title: str = Field(min_length=1, max_length=60)
-    description: str = Field(min_length=1, max_length=240)
-    confirmed: StrictBool
+PUBLIC_HIGHLIGHTS = {
+    "turnaround": "逆転勝ち",
+    "teamwork": "相方との連携",
+    "high_score": "高得点の上がり",
+    "attack": "攻め方が面白い局",
+    "decision": "判断に迷った局",
+}
 
 
 class Publication(MemberInput):
-    privacy_checked: StrictBool
+    highlight: str = Field(min_length=1, max_length=24)
+    confirmed: StrictBool
 
 
 def public_board(payload):
@@ -66,20 +67,14 @@ def public_board(payload):
     }
 
 
-def _submission_text(data, payload):
-    title, description = data.title.strip(), data.description.strip()
-    if not data.confirmed or not title or not description:
-        raise HTTPException(400, "タイトルと紹介文を入力し、公開内容を確認してください。")
+def _publication_title(data):
+    if not data.confirmed or data.highlight not in PUBLIC_HIGHLIGHTS:
+        raise HTTPException(400, "見どころを選び、公開内容を確認してください。")
+    return PUBLIC_HIGHLIGHTS[data.highlight]
 
-    def normalized(value):
-        return unicodedata.normalize("NFKC", str(value)).casefold().strip()
 
-    names = {normalized(name) for name in (payload.get("player_names") or {}).values()}
-    names.difference_update(normalized(f"プレイヤー{seat}") for seat in ALL_SEATS)
-    # Short names can be ordinary goita terms, so the operator checks those in context.
-    if any(len(name) >= 3 and (name in normalized(title) or name in normalized(description)) for name in names):
-        raise HTTPException(400, "タイトルや紹介文から対局者の名前を外してください。")
-    return title, description
+def _preview(board):
+    return {"payload": board, "highlights": PUBLIC_HIGHLIGHTS}
 
 
 def _post(row, *, detail=False, status=False):
@@ -126,29 +121,59 @@ def create_public_kifu_router(library, require_admin):
 
     @private.post("/api/member/kifu/{record_id}/showcase-preview")
     def preview(record_id: str, request: Request):
-        return {"payload": public_board(library.access(token(request), record_id)["payload"])}
+        return _preview(public_board(library.access(token(request), record_id)["payload"]))
 
     @private.post("/api/member/kifu/{record_id}/showcase")
-    def submit(record_id: str, data: Submission, request: Request):
+    def submit(record_id: str, data: Publication, request: Request):
         session = token(request)
         payload = library.access(session, record_id)["payload"]
         board = public_board(payload)
-        title, description = _submission_text(data, payload)
+        title = _publication_title(data)
         encoded = json.dumps(board, ensure_ascii=False, separators=(",", ":"))
-        post_id = secrets.token_hex(12)
         with members._db(write=True) as db:
             owner = library._owner(db, session)
-            created = db.execute("""INSERT INTO public_kifu_posts(id, member_id, title, description, payload_json, created_at)
-                                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member_id, payload_json) DO NOTHING""",
-                                 (post_id, owner, title, description, encoded, members.clock())).rowcount
-        if not created:
-            raise HTTPException(409, "この棋譜はすでに掲載を申請しています。")
+            prior = db.execute("SELECT id, published_at FROM public_kifu_posts WHERE member_id = ? AND payload_json = ?",
+                               (owner, encoded)).fetchone()
+            now = members.clock()
+            if prior is None:
+                post_id = secrets.token_hex(12)
+                db.execute("""INSERT INTO public_kifu_posts
+                              (id, member_id, title, description, payload_json, created_at, published_at)
+                              VALUES (?, ?, ?, '', ?, ?, ?)""", (post_id, owner, title, encoded, now, now))
+            elif prior["published_at"] is not None:
+                raise HTTPException(409, "この棋譜はすでに公開しています。")
+            else:
+                post_id = prior["id"]
+                db.execute("UPDATE public_kifu_posts SET title = ?, description = '', published_at = ? WHERE id = ?",
+                           (title, now, post_id))
         return {"id": post_id}
 
     @private.get("/api/member/showcase")
     def mine(request: Request, limit: int = Query(12, ge=1, le=24), offset: int = Query(0, ge=0)):
         owner = members.authenticate(token(request))["member_id"]
         return page("member_id = ?", (owner,), "created_at DESC", limit, offset, status=True)
+
+    @private.get("/api/member/showcase/{post_id}/preview")
+    def preview_draft(post_id: str, request: Request):
+        with members._db() as db:
+            owner = library._owner(db, token(request))
+            draft = db.execute("""SELECT payload_json FROM public_kifu_posts
+                                  WHERE id = ? AND member_id = ? AND published_at IS NULL""", (post_id, owner)).fetchone()
+        if draft is None:
+            raise HTTPException(404, "紹介棋譜が見つかりません。")
+        return _preview(json.loads(draft["payload_json"]))
+
+    @private.post("/api/member/showcase/{post_id}/publish")
+    def publish_draft(post_id: str, data: Publication, request: Request):
+        title = _publication_title(data)
+        with members._db(write=True) as db:
+            owner = library._owner(db, token(request))
+            updated = db.execute("""UPDATE public_kifu_posts SET title = ?, description = '', published_at = ?
+                                    WHERE id = ? AND member_id = ? AND published_at IS NULL""",
+                                 (title, members.clock(), post_id, owner)).rowcount
+        if not updated:
+            raise HTTPException(404, "紹介棋譜が見つかりません。")
+        return {"id": post_id}
 
     @private.delete("/api/member/showcase/{post_id}")
     def withdraw(post_id: str, request: Request):
@@ -160,7 +185,7 @@ def create_public_kifu_router(library, require_admin):
         return {"ok": True}
 
     @private.get("/admin/api/public-kifu")
-    def admin_list(request: Request, status: Literal["pending", "published"] = "pending",
+    def admin_list(request: Request, status: Literal["pending", "published"] = "published",
                    limit: int = Query(12, ge=1, le=24), offset: int = Query(0, ge=0)):
         require_admin(request)
         if status == "published":
@@ -171,18 +196,6 @@ def create_public_kifu_router(library, require_admin):
     def admin_detail(post_id: str, request: Request):
         require_admin(request)
         return {"post": get_post(post_id)}
-
-    @private.post("/admin/api/public-kifu/{post_id}/publish")
-    def publish(post_id: str, data: Publication, request: Request):
-        require_admin(request)
-        if not data.privacy_checked:
-            raise HTTPException(400, "対局者を特定できる情報がないことを確認してください。")
-        with members._db(write=True) as db:
-            updated = db.execute("UPDATE public_kifu_posts SET published_at = ? WHERE id = ? AND published_at IS NULL",
-                                 (members.clock(), post_id)).rowcount
-        if not updated:
-            raise HTTPException(409, "掲載申請の状態が変わりました。一覧を更新してください。")
-        return {"ok": True}
 
     @private.delete("/admin/api/public-kifu/{post_id}")
     def remove(post_id: str, request: Request):
