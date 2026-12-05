@@ -45,6 +45,7 @@ class Metadata(MemberInput):
 
 class SaveInput(Metadata):
     game_id: str = Field(min_length=1, max_length=100)
+    client_id: str = Field(default="", max_length=100)
     anonymous: bool = False
 
 
@@ -90,7 +91,7 @@ def create_member_kifu_router(store, snapshot, parse, *, persistent=False):
     @router.post("/save")
     def save(request: Request, data: SaveInput):
         require_kifu_save(request)
-        payload = snapshot(request, data.game_id, data.anonymous)
+        payload = snapshot(request, data.game_id, data.anonymous, client_id=data.client_id)
         payload["my_seat"] = data.my_seat or ""
         record = store.save(token(request), title=data.title.strip() or f"第{payload.get('round_index', 1)}局",
                             memo=data.memo.strip(), tags=_tags(data.tags), payload=payload)

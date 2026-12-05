@@ -140,6 +140,17 @@ class MemberStore:
                         favorite INTEGER NOT NULL DEFAULT 0
                     );
                     CREATE INDEX IF NOT EXISTS member_kifu_owner ON member_kifu(member_id, created_at DESC);
+                    CREATE TABLE IF NOT EXISTS public_kifu_posts (
+                        id TEXT PRIMARY KEY,
+                        member_id TEXT NOT NULL REFERENCES members(member_id) ON DELETE CASCADE,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        published_at REAL,
+                        UNIQUE (member_id, payload_json)
+                    );
+                    CREATE INDEX IF NOT EXISTS public_kifu_posts_published ON public_kifu_posts(published_at DESC, id DESC);
                     CREATE TABLE IF NOT EXISTS member_kifu_settings (
                         member_id TEXT PRIMARY KEY REFERENCES members(member_id) ON DELETE CASCADE,
                         auto_save INTEGER NOT NULL DEFAULT 0

@@ -1,0 +1,118 @@
+import asyncio
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+from fastapi import FastAPI
+from starlette.datastructures import URL
+
+from backend import app as game_app
+from backend.kifu_import import parse_kifu_rounds
+from backend.member_api import MEMBER_COOKIE
+from backend.member_kifu import MemberKifuStore
+from backend.member_kifu_api import create_member_kifu_router
+from backend.member_kifu_auto import save_connected_round
+from backend.member_store import MemberStore
+from backend.public_kifu import create_public_kifu_router
+
+
+HEADERS = {"X-Goita-Member": "1", "Origin": "https://testserver"}
+FIXTURE = Path(__file__).parent / "fixtures" / "external_match.yaml"
+
+
+def test_publication_requests_require_a_verified_public_participant_and_review(tmp_path, monkeypatch):
+    members = MemberStore(tmp_path / "members.sqlite3")
+    library = MemberKifuStore(members)
+    _, member_token, _ = members.register("publisher", "publication-password")
+    _, other_token, _ = members.register("somebody", "somebody-password")
+    payload = parse_kifu_rounds(FIXTURE.read_text(encoding="utf-8-sig"), game_app._parse_research_kifu_text)[0]
+    payload.update(move_times=[840, 1200], source_room="room-identifier", private_log="PRIVATE")
+    original = dict(payload)
+    room_id = game_app.MAIN_GID
+    game = {"state": SimpleNamespace(finished=True), "last_completed_kifu": payload,
+            "human_seats": {"A": "browser-member", "B": "replacement", "C": "inactive"},
+            "achievement_round_roster": {"A": "browser-member", "B": "original-B", "C": "inactive"},
+            "achievement_actors": {"A", "B"}, "ai_seats": ["D"]}
+    socket = SimpleNamespace(url=URL("wss://testserver/ws/main"), headers={"origin": "https://testserver"},
+                             cookies={MEMBER_COOKIE: member_token})
+    monkeypatch.setitem(game_app.GAMES, room_id, game)
+    game["last_completed_kifu_public_clients"] = game_app._public_kifu_round_clients(game)
+    assert game["last_completed_kifu_public_clients"] == ("browser-member",)
+    monkeypatch.setitem(game_app.manager.client_connections, (room_id, "browser-member"), [socket])
+    monkeypatch.setattr(game_app, "LOBBY_ADMIN_PASSWORD", "admin-test-passphrase")
+    monkeypatch.setattr(game_app, "MEMBER_PERSISTENT", True)
+
+    app = FastAPI()
+    app.include_router(create_member_kifu_router(library, game_app._member_kifu_snapshot, game_app._parse_research_kifu_text))
+    app.include_router(create_public_kifu_router(library, game_app._require_member_admin))
+    admin_token = game_app._admin_session_token(int(time.time()) + 300)
+
+    async def flow():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver", headers=HEADERS) as client:
+            member = {"Cookie": f"{MEMBER_COOKIE}={member_token}"}
+            other = {"Cookie": f"{MEMBER_COOKIE}={other_token}"}
+            admin = {"Cookie": f"{game_app.ADMIN_SESSION_COOKIE}={admin_token}"}
+            save_url = "/api/member/kifu/save"
+            url = "/api/public-kifu"
+            admin_url = "/admin/api/public-kifu"
+            post_data = {"title": "最後の攻め", "description": "相方に攻めをつないだ局です。", "confirmed": True}
+
+            viewer = (await client.post(save_url, headers=other, json={"game_id": room_id, "client_id": "browser-member"})).json()["record"]
+            assert viewer["payload"]["public_showcase_eligible"] is False
+            assert (await client.post(f"/api/member/kifu/{viewer['id']}/showcase", headers=other, json=post_data)).status_code == 403
+
+            saved = (await client.post(save_url, headers=member, json={"game_id": room_id, "client_id": "browser-member"})).json()["record"]
+            assert saved["payload"]["public_showcase_eligible"] is True
+            imported = (await client.post("/api/member/kifu/import", headers=member,
+                                          json={"kifu_text": FIXTURE.read_text(encoding="utf-8-sig")})).json()["record"]
+            assert (await client.post(f"/api/member/kifu/{imported['id']}/showcase", headers=member, json=post_data)).status_code == 403
+
+            request = f"/api/member/kifu/{saved['id']}/showcase"
+            assert (await client.post(request, json=post_data)).status_code == 401
+            assert (await client.post(request, headers=other, json=post_data)).status_code == 404
+            assert (await client.post(request, headers={**member, "Origin": "https://other.example"}, json=post_data)).status_code == 403
+            assert (await client.post(request, headers=member, json=dict(post_data, confirmed=False))).status_code == 400
+            assert (await client.post(request, headers=member, json=dict(post_data, title=payload["player_names"]["A"]))).status_code == 400
+            preview = (await client.post(f"{request}-preview", headers=member, json={})).json()["payload"]
+            posted = await client.post(request, headers=member, json=post_data)
+            assert posted.status_code == 200, posted.text
+            post_id = posted.json()["id"]
+            assert (await client.post(request, headers=member, json=post_data)).status_code == 409
+            assert (await client.get(url)).json()["items"] == []
+            assert (await client.get(f"{url}/{post_id}")).status_code == 404
+            assert (await client.get(admin_url, headers=member)).status_code == 401
+            assert (await client.get(admin_url, headers=admin)).json()["items"][0]["status"] == "pending"
+            assert (await client.post(f"{admin_url}/{post_id}/publish", headers=admin, json={"privacy_checked": False})).status_code == 400
+            assert (await client.post(f"{admin_url}/{post_id}/publish", headers=admin, json={"privacy_checked": True})).status_code == 200
+
+            entry = (await client.get(url)).json()["items"][0]
+            assert set(entry) == {"id", "title", "description"}
+            public = (await client.get(f"{url}/{post_id}")).json()["post"]
+            assert public["payload"] == preview
+            assert set(preview) == {"anonymous", "dealer", "winner", "gained_score", "score_before", "score_after", "hand", "moves"}
+            assert preview["score_before"] == {"AC": 0, "BD": 0}
+            text = json.dumps(public, ensure_ascii=False)
+            for secret in ("publisher", "room-identifier", "PRIVATE", saved["id"], payload["player_names"]["B"], "move_times"):
+                assert secret not in text
+
+            assert (await client.delete(f"/api/member/showcase/{post_id}", headers=other)).status_code == 404
+            # Withdrawing is still possible after deleting the private original.
+            assert (await client.post(f"/api/member/kifu/{saved['id']}/delete", headers=member)).status_code == 200
+            assert (await client.get("/api/member/showcase", headers=member)).json()["items"][0]["status"] == "published"
+            assert (await client.delete(f"/api/member/showcase/{post_id}", headers=member)).status_code == 200
+            assert (await client.get(f"{url}/{post_id}")).status_code == 404
+            assert (await client.get(url)).json()["items"] == []
+
+    asyncio.run(flow())
+    assert payload == original
+    members.kifu_auto_save(member_token, True)
+    events = save_connected_round(library, game, {"browser-member": [socket]})
+    assert events[0][1]["status"] == "saved"
+    auto = next(record for record in library.list(member_token) if not record["title"])
+    assert library.access(member_token, auto["id"])["payload"]["public_showcase_eligible"] is True
+
+    game["password"] = "test-room-password"
+    assert game_app._public_kifu_round_clients(game) == ()

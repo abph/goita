@@ -30,8 +30,9 @@ def save_connected_round(store, game, connections):
                 member = store.members.authenticate(token)
                 if not store.members.kifu_auto_save(token):
                     continue
-                result = store.save_automatic(token, round_id=round_id, seat=seat,
-                                              payload=game["last_completed_kifu"])
+                payload = dict(game["last_completed_kifu"],
+                               public_showcase_eligible=client_id in game.get("last_completed_kifu_public_clients", ()))
+                result = store.save_automatic(token, round_id=round_id, seat=seat, payload=payload)
             except MemberError as error:
                 if member is None:
                     continue

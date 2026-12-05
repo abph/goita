@@ -110,6 +110,7 @@ from backend.member_room_api import create_member_room_router
 from backend.member_kifu import MemberKifuStore
 from backend.member_kifu_auto import save_connected_round, send_save_result
 from backend.member_kifu_api import create_member_kifu_router, grant_kifu_room_access, require_kifu_room_access
+from backend.public_kifu import create_public_kifu_router
 from backend.retire_room_kifu import retire_room_kifu
 from backend.ai_review_report import build_review_snapshot, log_turn_numbers
 from backend.board_move_numbers import board_attack_numbers
@@ -4953,6 +4954,16 @@ def _achievement_human_roster(game):
             if client and seat in ALL_SEATS and seat not in _ai_seat_set(game)}
 
 
+def _public_kifu_round_clients(game):
+    if (_achievement_game_id(game) not in MAIN_GIDS or game.get("password")
+            or game.get("hidden_from_lobby") or game.get("trace_mode")):
+        return ()
+    start = game.get("achievement_round_roster", {})
+    actors = game.get("achievement_actors", ())
+    return tuple(client for seat, client in _achievement_human_roster(game).items()
+                 if start.get(seat) == client and seat in actors)
+
+
 def _grant_room_achievement(game, client, items, *, member_id=None, marks=()):
     if not client or (not items and not marks):
         return
@@ -5116,6 +5127,7 @@ def _handle_round_finish(game: Dict[str, Any], state: GoitaState, action: Tuple[
                 msg = f"Round finished. winner={winner}, gained={round_score}, total_score={game['total_team_score']}"
                 game["log"].append(msg)
             game["last_completed_kifu"] = _research_kifu_snapshot(game, state)
+            game["last_completed_kifu_public_clients"] = _public_kifu_round_clients(game)
             _record_game_achievements(game)
             if _practice_replay_is_supported(game):
                 game["practice_replay_source"] = _practice_replay_source(game)
@@ -11925,7 +11937,7 @@ def get_beginner_recommendation(game_id: str, player: str = "A", client_id: str 
     }
 
 
-def _member_kifu_snapshot(request: Request, game_id: str, anonymous: bool) -> Dict[str, Any]:
+def _member_kifu_snapshot(request: Request, game_id: str, anonymous: bool, *, client_id: str = "") -> Dict[str, Any]:
     game = GAMES.get(game_id)
     if game is None:
         raise HTTPException(404, "game not found")
@@ -11940,6 +11952,12 @@ def _member_kifu_snapshot(request: Request, game_id: str, anonymous: bool) -> Di
     if not bool(getattr(state, "finished", False)):
         raise HTTPException(409, "棋譜は終局後に保存できます")
     snapshot = copy.deepcopy(game.get("last_completed_kifu")) or _research_kifu_snapshot(game, state)
+    token = request.cookies.get(MEMBER_COOKIE, "")
+    connections = list(manager.client_connections.get((game_id, client_id), ()))
+    snapshot["public_showcase_eligible"] = bool(
+        token and client_id in game.get("last_completed_kifu_public_clients", ())
+        and any(_achievement_socket_token(connection) == token for connection in connections)
+    )
     if anonymous:
         snapshot["player_names"] = {seat: f"プレイヤー{seat}" for seat in ALL_SEATS}
     snapshot["anonymous"] = anonymous
@@ -11950,6 +11968,7 @@ app.include_router(create_member_kifu_router(
     MEMBER_KIFU_STORE, _member_kifu_snapshot, _parse_research_kifu_text,
     persistent=MEMBER_PERSISTENT,
 ))
+app.include_router(create_public_kifu_router(MEMBER_KIFU_STORE, _require_member_admin))
 
 
 @app.post("/api/member/kifu/{record_id}/share")
