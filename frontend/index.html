@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
-  <link rel="stylesheet" href="/static/public-kifu.css?v=1" />
+  <link rel="stylesheet" href="/static/public-kifu.css?v=2" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -6957,6 +6957,10 @@
             </div>
           </div>
           <div id="researchKifuDetailMeta" class="research-kifu-item-meta"></div>
+          <div class="public-kifu-record-tools">
+            <button id="researchKifuShowcaseButton" class="research-kifu-import-button" type="button" onclick="window.goitaPublicKifu.openSubmission(selectedResearchKifu.id)" disabled>この棋譜を紹介する</button>
+            <span id="researchKifuShowcaseHelp" class="research-kifu-item-meta" hidden>紹介できるのは、機能追加後に公開部屋で自分が対局し、終局後に保存した棋譜です。</span>
+          </div>
           <p id="researchKifuDetailMemo"></p>
           <div id="researchKifuMemoEditor" class="research-kifu-memo-editor">
             <label for="researchKifuTitleEditInput">棋譜の名前</label>
@@ -6981,7 +6985,6 @@
             <button id="researchKifuReplayButton" class="research-kifu-replay-button" type="button" onclick="toggleResearchKifuReplay()">棋譜再生</button>
             <button id="researchKifuImageButton" type="button" onclick="downloadResearchKifuBoardImage(this)">この盤面を画像で保存</button>
             <button id="researchKifuShareButton" type="button" onclick="shareSelectedResearchKifu()" hidden>棋譜をみんなに見せる</button>
-            <button id="researchKifuShowcaseButton" type="button" onclick="window.goitaPublicKifu.openSubmission(selectedResearchKifu.id)" hidden>この棋譜を紹介する</button>
             <button id="researchKifuApplyButton" type="button" onclick="applySelectedResearchKifu()">この配牌で対局</button>
           </div>
           <div class="research-kifu-replay-options">
@@ -7511,8 +7514,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261205public-kifu"></script>
-<script src="/static/i18n.js?v=20261205public-kifu"></script>
+<script src="/static/i18n-en.js?v=20261205public-kifu-button"></script>
+<script src="/static/i18n.js?v=20261205public-kifu-button"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -14104,7 +14107,10 @@ function renderResearchKifuDetail(record) {
     updateResearchKifuReplayControls("棋譜再生");
     syncResearchKifuShareButton();
     const showcaseButton = document.getElementById("researchKifuShowcaseButton");
-    if (showcaseButton) showcaseButton.hidden = payload.public_showcase_eligible !== true;
+    const showcaseHelp = document.getElementById("researchKifuShowcaseHelp");
+    const canShowcase = payload.public_showcase_eligible === true;
+    if (showcaseButton) showcaseButton.disabled = !canShowcase;
+    if (showcaseHelp) showcaseHelp.hidden = canShowcase;
 
     document.getElementById("researchKifuDetailStatus").textContent = "";
 }

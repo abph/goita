@@ -45,3 +45,13 @@
 .public-kifu-form textarea { resize: vertical; }
 .public-kifu-form button { justify-self: start; }
 .public-kifu-pagination { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+.public-kifu-record-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 7px 0;
+}
+
+.public-kifu-record-tools button:disabled { opacity: .55; cursor: default; }

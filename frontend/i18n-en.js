@@ -490,6 +490,7 @@
     "掲載後はどなたでも閲覧できます。名前や個人を特定できる情報を書いていないことを確認しました。": "Anyone can view a published record. I confirm that I have left out names and identifying information.",
     "掲載を申し込みました。管理者の確認をお待ちください。": "Submission received. Please wait for review.",
     "公開部屋で自分が対局し、終局後に保存した棋譜を紹介できます。": "You can share saved records of rounds you played in a public room.",
+    "紹介できるのは、機能追加後に公開部屋で自分が対局し、終局後に保存した棋譜です。": "You can share rounds you played in a public room and saved after this feature was added.",
     "公開用の棋譜を作成できませんでした。": "The public version of this record could not be created.",
     "タイトルと紹介文を入力し、公開内容を確認してください。": "Enter a title and description and confirm the public content.",
     "タイトルや紹介文から対局者の名前を外してください。": "Remove the players' names from the title and description.",

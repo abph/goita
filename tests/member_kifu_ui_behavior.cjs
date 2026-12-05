@@ -61,5 +61,25 @@ const source = html.slice(html.indexOf('async function researchKifuApi('), html.
   assert.equal(imported.title,'match');
   assert.equal(elements.researchKifuStatus.textContent,'10局の棋譜を局ごとに保存しました。');
   assert.equal(input.value,'');
+
+  const detailElements = new Map();
+  const detailElement = id => {
+    if (!detailElements.has(id)) detailElements.set(id, {style: {}, closest: () => null});
+    return detailElements.get(id);
+  };
+  const detailContext = vm.createContext({
+    document: {getElementById: detailElement}, selectedResearchKifu: null,
+    stopResearchKifuReplay() {}, researchKifuDetailMetaLabel: () => '', researchKifuSeatLabel: () => '',
+    renderResearchKifuTags() {}, renderResearchKifuTagOptions() {}, renderResearchKifuBoard() {},
+    updateResearchKifuReplayControls() {}, syncResearchKifuShareButton() {},
+  });
+  const detailSource = html.slice(html.indexOf('function renderResearchKifuDetail('), html.indexOf('function startResearchKifuEdit('));
+  vm.runInContext(detailSource, detailContext);
+  assert.doesNotMatch(html.match(/<button id="researchKifuShowcaseButton"[^>]+>/)[0], /\bhidden\b/);
+  for (const payload of [{}, {public_showcase_eligible: true}, {public_showcase_eligible: false}]) {
+    detailContext.renderResearchKifuDetail({payload});
+    assert.equal(detailElement('researchKifuShowcaseButton').disabled, payload.public_showcase_eligible !== true);
+    assert.equal(detailElement('researchKifuShowcaseHelp').hidden, payload.public_showcase_eligible === true);
+  }
   console.log('Member library UI: authenticated requests, stale-response rejection, expiry, and export passed');
 })().catch(error => {console.error(error); process.exitCode = 1;});
