@@ -17,7 +17,7 @@ def _status(ad, now):
         return "停止中"
     if now < datetime.fromisoformat(ad["starts_at"]):
         return "開始前"
-    if now >= datetime.fromisoformat(ad["ends_at"]):
+    if ad["ends_at"] is not None and now >= datetime.fromisoformat(ad["ends_at"]):
         return "終了"
     return "掲載中"
 

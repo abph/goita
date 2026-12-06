@@ -4,11 +4,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '../frontend/admin.html'), 'utf8');
 const start = html.indexOf('let regionalAds = []');
-const end = html.indexOf('function renderRegionalAdCarouselSets()', start);
+const end = html.indexOf('function syncRegionalAdVisibilityButton()', start);
 assert.ok(start > 0 && end > start);
 assert.ok(html.includes('addEventListener("click", importRegionalAdFromTwipla)'));
 assert.match(html, /id="regionalAdEndsAt"[^>]*required/);
-const fields = Object.fromEntries(['Title','Message','Url','BackgroundTheme','StartsAt','EndsAt',
+const fields = Object.fromEntries(['Title','Message','Url','BackgroundTheme','Priority','TargetMode','Targets',
+  'StartsAt','EndsAt','NoEnd','EndField',
   'Enabled','TwiplaUrl','TwiplaStatus','TwiplaEvent','TwiplaImport'].map(name => [
     `regionalAd${name}`, {value:'', textContent:'', hidden:false, checked:false, disabled:false},
   ]));
@@ -34,11 +35,20 @@ const context = vm.createContext({Date,
 vm.runInContext(html.slice(start, end), context);
 const f = name => fields[`regionalAd${name}`];
 (async () => {
+  context.resetRegionalAdForm({ends_at:null, priority:'high', regions:['関東']});
+  assert.equal(f('NoEnd').checked, true);
+  assert.equal(f('EndsAt').disabled, true);
+  assert.equal(f('TargetMode').value, 'regional');
+  assert.equal(f('Targets').hidden, false);
   context.resetRegionalAdForm();
+  assert.equal(f('TargetMode').value, 'nationwide');
+  assert.equal(f('Targets').hidden, true);
   await context.importRegionalAdFromTwipla();
   assert.equal(requests.length, 0);
   f('TwiplaUrl').value = 'https://www.twipla.jp/events/747979';
-  f('BackgroundTheme').value = 'green'; targets[0].checked = true; f('Enabled').checked = true;
+  f('BackgroundTheme').value = 'green'; f('Priority').value = 'high';
+  f('TargetMode').value = 'regional'; targets[0].checked = true; f('Enabled').checked = true;
+  f('NoEnd').checked = true; context.syncRegionalAdFormOptions();
   await context.importRegionalAdFromTwipla();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, '/admin/api/regional-ads/import-twipla');
@@ -50,6 +60,9 @@ const f = name => fields[`regionalAd${name}`];
   assert.equal(f('Url').value, result.draft.url);
   assert.equal(f('Enabled').checked, false, 'import cannot silently publish');
   assert.equal(f('BackgroundTheme').value, 'green');
+  assert.equal(f('Priority').value, 'high');
+  assert.equal(f('NoEnd').checked, false);
+  assert.equal(f('EndsAt').required, true);
   assert.equal(targets[0].checked, true); assert.equal(targets[1].checked, false);
   assert.ok(surfaces.every(item => item.checked));
   assert.match(f('TwiplaStatus').textContent, /まだ保存・掲載していません/);

@@ -5,7 +5,6 @@
   const DAILY_LIMIT = 3;
   const EXPOSURE_STORAGE_KEY = "goitaRegionalAdDailyExposure";
   const VIEWER_STORAGE_PREFIX = "goitaRegionalAdViewer";
-  const ROTATION_STORAGE_PREFIX = "goitaRegionalAdRotation";
   const backgroundThemes = new Set(["standard", "blue", "green", "orange", "pink", "gray"]);
   const surfaces = new Set(["public_room", "score_attack"]);
   const element = id => document.getElementById(id);
@@ -159,18 +158,6 @@
     }
   }
 
-  function rotateStartingAd(ads, surface) {
-    if (ads.length < 2) return ads;
-    const adSet = ads.map(ad => ad.id).join(".");
-    const key = `${ROTATION_STORAGE_PREFIX}:${surface}:${adSet}`;
-    let start = 0;
-    try {
-      start = Math.abs(Number.parseInt(localStorage.getItem(key) || "0", 10)) % ads.length;
-      localStorage.setItem(key, String((start + 1) % ads.length));
-    } catch (_error) {}
-    return [...ads.slice(start), ...ads.slice(0, start)];
-  }
-
   function buildCarousel(ads) {
     const track = element("regionalAdTrack");
     const dots = element("regionalAdDots");
@@ -298,7 +285,7 @@
       currentSurface = surface;
       renderedKey = nextKey;
       shownInContext = new Set();
-      carouselAds = rotateStartingAd(ads, surface);
+      carouselAds = ads;
       currentIndex = 0;
       buildCarousel(carouselAds);
       adElement.hidden = false;

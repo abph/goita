@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -75,6 +76,8 @@ def test_regional_ads_can_target_public_rooms_and_score_attack_separately() -> N
 def test_existing_regional_ads_default_to_public_rooms() -> None:
     normalized = normalize_ads([ad("public-ad", [])])
     assert normalized[0]["surfaces"] == ["public_room"]
+    assert normalized[0]["priority"] == "normal"
+    assert normalized[0]["hidden_from_list"] is False
     assert select_ad(normalized, "", surface="score_attack", now=NOW) is None
 
 
@@ -91,27 +94,40 @@ def test_regional_ad_background_theme_defaults_and_validation() -> None:
     assert "背景色" in error.value.detail
 
 
-def test_up_to_three_overlapping_enabled_ads_are_allowed() -> None:
-    normalize_ads([
-        ad("first-ad", ["関東"]),
-        ad("second-ad", ["関東", "関西"]),
-        ad("third-ad", ["関東"]),
+def test_overlapping_ads_use_priority_then_location_then_registration_order() -> None:
+    ads = normalize_ads([
+        ad("normal-common", [], ends_at=None),
+        ad("normal-local", ["関東"], ends_at=None),
+        ad("first-high-local", ["関東"], priority="high"),
+        ad("high-common", [], priority="high"),
+        ad("second-high-local", ["関東"], priority="high", hidden_from_list=True),
+        ad("low-local", ["関東"], priority="low"),
+        ad("high-other", ["関西"], priority="high"),
     ])
-    with pytest.raises(HTTPException) as error:
-        normalize_ads([
-            ad("first-ad", ["関東"]),
-            ad("second-ad", ["関東", "関西"]),
-            ad("third-ad", ["関東"]),
-            ad("fourth-ad", ["関東"]),
-        ])
-    assert error.value.status_code == 400
-    assert "3件まで" in error.value.detail
-    normalize_ads([ad("first-ad", ["関東"]), ad("second-ad", ["関東"], enabled=False)])
-    normalize_ads([ad("first-ad", ["関東"]), ad("second-ad", ["関東"], starts_at="2026-09-23T00:00:00+00:00", ends_at="2026-09-24T00:00:00+00:00")])
-    normalize_ads([
-        ad("first-ad", ["関東"], surfaces=["public_room"]),
-        ad("second-ad", ["関東"], surfaces=["score_attack"]),
-    ])
+    assert [item["id"] for item in select_ads(ads, "関東", now=NOW)] == [
+        "first-high-local", "second-high-local", "high-common",
+    ]
+    assert [item["id"] for item in select_ads(ads, "", now=NOW)] == ["high-common", "normal-common"]
+    ads[2]["enabled"] = False
+    assert [item["id"] for item in select_ads(ads, "関東", now=NOW)] == [
+        "second-high-local", "high-common", "normal-local",
+    ]
+    assert [item["id"] for item in select_ads(ads, "関東", now=NOW + timedelta(days=2))] == [
+        "normal-local", "normal-common",
+    ]
+    assert select_ads(ads, "関東", now=NOW - timedelta(days=2)) == []
+
+
+def test_unlimited_end_must_be_explicit_and_priority_is_validated() -> None:
+    source = ad("valid-ad", [], ends_at=None)
+    assert normalize_ads([source])[0]["ends_at"] is None
+    for invalid in (dict(source, ends_at=""), dict(source, priority=[]), dict(source, priority="urgent")):
+        with pytest.raises(HTTPException) as error:
+            normalize_ads([invalid])
+        assert error.value.status_code == 400
+    del source["ends_at"]
+    with pytest.raises(HTTPException):
+        normalize_ads([source])
 
 
 def test_invalid_region_payload_is_rejected_cleanly() -> None:
@@ -155,6 +171,36 @@ def test_admin_save_persists_and_public_endpoint_uses_region(tmp_path, monkeypat
     app_module._apply_lobby_management_settings(persisted)
     assert len(app_module.REGIONAL_AD_SETTINGS) == 2
     assert app_module.REGIONAL_AD_POSITION == "bottom"
+
+
+def test_admin_can_hide_restore_and_stop_ads_independently(tmp_path, monkeypatch) -> None:
+    start = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    ads = normalize_ads([ad("first-ad", [], starts_at=start, ends_at=None, priority="high"),
+                         ad("second-ad", [], starts_at=start, ends_at=None)])
+    monkeypatch.setattr(app_module, "REGIONAL_AD_SETTINGS", ads)
+    monkeypatch.setattr(app_module, "REGIONAL_AD_POSITION", "bottom")
+    monkeypatch.setattr(app_module, "ROOM_SETTINGS_PATH", tmp_path / "settings.json")
+    monkeypatch.setattr(app_module, "ANALYTICS_STORE", AnalyticsStore(tmp_path / "analytics.sqlite3"))
+    request = Request({"type": "http", "headers": []})
+    change = app_module.RegionalAdActionRequest
+    with pytest.raises(HTTPException) as error:
+        app_module.admin_regional_ad_action(change(action="hide", ad_ids=["first-ad"]), request)
+    assert error.value.status_code == 401
+    monkeypatch.setattr(app_module, "_require_site_admin", lambda _request: None)
+    saved = app_module.admin_regional_ad_action(change(action="hide", ad_ids=["first-ad", "second-ad"]), request)
+    assert all(item["enabled"] and item["hidden_from_list"] for item in saved["ads"])
+    assert saved["position"] == "bottom"
+    assert [item["id"] for item in json.loads(app_module.public_regional_ad(request).body)["ads"]] == ["first-ad", "second-ad"]
+    # Editing an ad through the existing endpoint does not clear its list visibility.
+    edited = app_module.admin_update_regional_ads(request, {"ads": [dict(item, hidden_from_list=False) for item in saved["ads"]]})
+    assert all(item["hidden_from_list"] for item in edited["ads"])
+    stopped = app_module.admin_regional_ad_action(change(action="stop", ad_ids=["first-ad"]), request)
+    assert stopped["ads"][0]["hidden_from_list"] and not stopped["ads"][0]["enabled"]
+    restored = app_module.admin_regional_ad_action(change(action="restore", ad_ids=["first-ad"]), request)
+    assert not restored["ads"][0]["hidden_from_list"] and not restored["ads"][0]["enabled"]
+    assert restored["ads"][1]["hidden_from_list"]
+    persisted = load_room_settings(app_module.ROOM_SETTINGS_PATH)[app_module.LOBBY_SETTINGS_STORAGE_KEY]
+    assert persisted["regional_ads"] == restored["ads"]
 
 
 def test_public_metric_endpoint_records_active_ad_and_admin_returns_totals(tmp_path, monkeypatch) -> None:
@@ -257,7 +303,7 @@ def test_regional_ad_frontend_reports_and_admin_displays_metrics() -> None:
     assert "const DAILY_LIMIT = 3" in script
     assert "const AUTO_SLIDE_MS = 60 * 1000" in script
     assert "showIndex(currentIndex + 1, false)" in script
-    assert "rotateStartingAd" in script
+    assert "carouselAds = ads;" in script
     assert "shownInContext.has(ad.id)" in script
     assert "viewer_first: exposure.viewerFirst" in script
     assert "viewer_measurement: true" in script
@@ -278,12 +324,10 @@ def test_regional_ad_frontend_reports_and_admin_displays_metrics() -> None:
     assert 'id="regionalAdBottomAnchor"' in index
     assert 'id="regionalAdPosition"' in admin
     assert 'id="regionalAdPositionSave"' in admin
-    assert 'id="regionalAdCarouselSets"' in admin
+    assert 'id="regionalAdCarouselSets"' not in admin
+    assert all(f'id="regionalAd{control}"' in admin for control in ("TargetMode", "Priority", "NoEnd", "ShowHidden", "VisibilityAction"))
     assert 'id="regionalAdBackgroundTheme"' in admin
     assert 'background_theme:regionalAdField("BackgroundTheme").value' in admin
-    assert "function renderRegionalAdCarouselSets()" in admin
-    assert "あと${remaining}件、同じ条件で広告を登録できます。" in admin
-    assert "3件の横スライド広告が設定されています。" in admin
     assert "applyPosition(data.position)" in script
     assert "slide.dataset.theme" in script
     assert '.regional-ad-slide[data-theme="blue"]' in index

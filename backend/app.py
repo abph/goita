@@ -309,6 +309,7 @@ PUBLIC_ROOM_AD_SETTINGS: Dict[str, Dict[str, Any]] = {
 }
 REGIONAL_AD_SETTINGS: List[Dict[str, Any]] = []
 REGIONAL_AD_POSITION = "top"
+REGIONAL_AD_SETTINGS_LOCK = threading.Lock()
 ROOM_NAME_MAX_LEN = 12
 CHAT_MAX_LEN = 200
 AI_CHAT_MAX_LEN = 600
@@ -2875,6 +2876,11 @@ class RegionalAdMetricRequest(BaseModel):
     viewer_measurement: bool = False
     viewer_first: bool = False
     surface_viewer_first: bool = False
+
+
+class RegionalAdActionRequest(BaseModel):
+    action: Literal["hide", "restore", "stop"]
+    ad_ids: list[str] = Field(min_length=1, max_length=30)
 
 
 @app.post("/analytics/event")
@@ -9245,22 +9251,43 @@ def admin_regional_ad_report(request: Request, period: str = "30"):
     )
 
 
-@app.put("/admin/api/regional-ads")
-def admin_update_regional_ads(request: Request, payload: Dict[str, Any] = Body(...)):
+def _replace_regional_ad_settings(ads: List[Dict[str, Any]], position: str) -> None:
     global REGIONAL_AD_POSITION
-    _require_site_admin(request)
-    normalized = normalize_regional_ads(payload.get("ads"))
-    position = payload.get("position", REGIONAL_AD_POSITION)
-    if position not in ("top", "bottom"):
-        raise HTTPException(400, "広告の表示位置が正しくありません")
     previous = copy.deepcopy(REGIONAL_AD_SETTINGS)
     previous_position = REGIONAL_AD_POSITION
-    REGIONAL_AD_SETTINGS[:] = normalized
+    REGIONAL_AD_SETTINGS[:] = ads
     REGIONAL_AD_POSITION = position
     if ROOM_SETTINGS_PATH is not None and not _save_persisted_room_management_settings():
         REGIONAL_AD_SETTINGS[:] = previous
         REGIONAL_AD_POSITION = previous_position
         raise HTTPException(500, "地域別広告を永続保存できませんでした")
+
+
+@app.put("/admin/api/regional-ads")
+def admin_update_regional_ads(request: Request, payload: Dict[str, Any] = Body(...)):
+    _require_site_admin(request)
+    normalized = normalize_regional_ads(payload.get("ads"))
+    with REGIONAL_AD_SETTINGS_LOCK:
+        position = payload.get("position", REGIONAL_AD_POSITION)
+        if position not in ("top", "bottom"):
+            raise HTTPException(400, "広告の表示位置が正しくありません")
+        hidden = {ad["id"]: ad.get("hidden_from_list", False) for ad in REGIONAL_AD_SETTINGS}
+        for ad in normalized:
+            ad["hidden_from_list"] = hidden.get(ad["id"], False)
+        _replace_regional_ad_settings(normalized, position)
+    return _regional_ad_admin_payload()
+
+
+@app.patch("/admin/api/regional-ads/actions")
+def admin_regional_ad_action(data: RegionalAdActionRequest, request: Request):
+    _require_site_admin(request)
+    ids = set(data.ad_ids)
+    change = {"enabled": False} if data.action == "stop" else {"hidden_from_list": data.action == "hide"}
+    with REGIONAL_AD_SETTINGS_LOCK:
+        if not ids.issubset(ad["id"] for ad in REGIONAL_AD_SETTINGS):
+            raise HTTPException(404, "対象の広告が見つかりません。一覧を更新してください。")
+        ads = [dict(ad, **change) if ad["id"] in ids else ad for ad in REGIONAL_AD_SETTINGS]
+        _replace_regional_ad_settings(ads, REGIONAL_AD_POSITION)
     return _regional_ad_admin_payload()
 
 

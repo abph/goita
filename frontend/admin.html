@@ -247,16 +247,9 @@
     .regional-ad-targets label { display:flex; align-items:center; gap:4px; }
     .regional-ad-targets input { width:auto; }
     .regional-ad-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-    .regional-ad-set-list { display:grid; gap:10px; margin-top:12px; }
-    .regional-ad-set { padding:12px; border:1px solid var(--line); border-radius:6px; background:#fff; }
-    .regional-ad-set-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 12px; }
-    .regional-ad-set-heading strong { font-size:14px; }
-    .regional-ad-set-period { color:var(--muted); font-size:12px; }
-    .regional-ad-set-flow { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:9px; }
-    .regional-ad-set-item { padding:6px 9px; border:1px solid #b9c2cb; border-radius:5px; background:var(--surface); font-size:13px; }
-    .regional-ad-set-item.disabled { color:var(--muted); border-style:dashed; }
-    .regional-ad-set-empty { color:var(--muted); border-style:dashed; background:#fff; }
-    .regional-ad-set-arrow { color:var(--muted); font-weight:800; }
+    #regionalAdTargets[hidden], #regionalAdEndField[hidden] { display: none; }
+    #regionalAdRows input[type="checkbox"], .regional-ad-check input[type="checkbox"] { width: auto; }
+    .regional-ad-check { display: inline-flex; align-items: center; gap: 5px; }
     .regional-ad-preview { margin-top:10px; padding:12px; border:1px solid var(--line); background:#fff; white-space:pre-wrap; }
     .regional-ad-preview-item { padding:10px; border:1px solid var(--line); border-radius:5px; }
     .regional-ad-background-chip { display:inline-block; min-width:54px; padding:4px 7px; border:1px solid #b9c2cb; border-radius:5px; text-align:center; font-size:12px; }
@@ -634,20 +627,19 @@
         <div id="regionalAdSettingsPanel" hidden>
         <section class="panel">
           <h3 class="section-heading">広告の設定</h3>
-          <p class="muted">公開部屋の既存のお知らせとは別枠です。接続地域を地方に変換し、該当広告がなければ全国共通広告を表示します。同じ期間・同じ地方・同じ表示場所には広告を3件まで登録でき、1つの枠内で順番に表示します。</p>
+          <p class="muted">掲載条件に合う広告を優先度順に最大3件表示します。同じ優先度では対象地方の広告が先に表示されます。</p>
           <div class="regional-ad-actions">
             <div class="field" style="margin:0"><label for="regionalAdPosition">広告枠の表示位置</label><select id="regionalAdPosition"><option value="top">上の方</option><option value="bottom">下の方</option></select></div>
             <button id="regionalAdPositionSave" class="button primary" type="button">表示位置を保存</button>
           </div>
           <div id="regionalAdStatus" class="status" role="status" aria-live="polite"></div>
-          <div class="regional-ad-actions"><button id="regionalAdNew" class="button primary" type="button">広告を追加</button><button id="regionalAdRefresh" class="button" type="button">一覧を更新</button></div>
-          <div class="table-scroll"><table><thead><tr><th>広告名</th><th>背景色</th><th>対象地方</th><th>表示場所</th><th>掲載期間</th><th>状態</th><th>操作</th></tr></thead><tbody id="regionalAdRows"></tbody></table></div>
-        </section>
-        <section class="panel">
-          <h3 class="subheading">横スライド広告セット</h3>
-          <p class="muted">3件を同じセットにするには、「対象地方」「表示場所」「掲載開始・終了」を同じ内容にして、広告を1件ずつ保存します。掲載中は広告1から広告3まで3分ごとに切り替わります。</p>
-          <p class="muted">全国共通広告は対象地方を選択せずに保存してください。</p>
-          <div id="regionalAdCarouselSets" class="regional-ad-set-list"></div>
+          <div class="regional-ad-actions">
+            <button id="regionalAdNew" class="button primary" type="button">広告を追加</button>
+            <button id="regionalAdRefresh" class="button" type="button">一覧を更新</button>
+            <label class="regional-ad-check"><input id="regionalAdShowHidden" type="checkbox">隠した広告を表示</label>
+            <button id="regionalAdVisibilityAction" class="button" type="button" disabled>一覧から隠す</button>
+          </div>
+          <div class="table-scroll"><table><thead><tr><th scope="col">選択</th><th>広告名</th><th>背景色</th><th>対象地方</th><th>表示場所</th><th>優先度</th><th>掲載期間</th><th>状態</th><th>操作</th></tr></thead><tbody id="regionalAdRows"></tbody></table></div>
         </section>
         <section class="panel">
           <h3 class="subheading">広告の編集</h3>
@@ -664,11 +656,16 @@
             <div class="field"><label for="regionalAdMessage">本文</label><textarea id="regionalAdMessage" maxlength="200" required></textarea></div>
             <div class="field"><label for="regionalAdUrl">リンク先URL（任意）</label><input id="regionalAdUrl" type="url" maxlength="2048" placeholder="https://example.com/"></div>
             <div class="field"><label for="regionalAdBackgroundTheme">背景色</label><select id="regionalAdBackgroundTheme"><option value="standard">標準（クリーム）</option><option value="blue">青</option><option value="green">緑</option><option value="orange">オレンジ</option><option value="pink">ピンク</option><option value="gray">グレー</option></select></div>
-            <fieldset><legend>対象地方（未選択なら全国共通）</legend><div id="regionalAdTargets" class="regional-ad-targets"></div></fieldset>
+            <div class="field"><label for="regionalAdTargetMode">対象地方</label><select id="regionalAdTargetMode"><option value="nationwide">全国共通</option><option value="regional">地方を指定</option></select></div>
+            <div id="regionalAdTargets" class="regional-ad-targets" role="group" aria-label="対象地方を選ぶ" hidden></div>
             <fieldset><legend>表示場所</legend><div id="regionalAdSurfaces" class="regional-ad-targets"><label><input type="checkbox" value="public_room"> 公開部屋</label><label><input type="checkbox" value="score_attack"> スコアアタック</label></div></fieldset>
+            <div class="field"><label for="regionalAdPriority">優先度</label><select id="regionalAdPriority"><option value="high">高</option><option value="normal" selected>標準</option><option value="low">低</option></select></div>
             <div class="form-grid">
               <div class="field"><label for="regionalAdStartsAt">掲載開始（日本時間）</label><input id="regionalAdStartsAt" type="datetime-local" required></div>
-              <div class="field"><label for="regionalAdEndsAt">掲載終了（日本時間）</label><input id="regionalAdEndsAt" type="datetime-local" required></div>
+              <div class="field">
+                <label class="regional-ad-check"><input id="regionalAdNoEnd" type="checkbox">無期限</label>
+                <div id="regionalAdEndField"><label for="regionalAdEndsAt">掲載終了（日本時間）</label><input id="regionalAdEndsAt" type="datetime-local" required></div>
+              </div>
             </div>
             <label><input id="regionalAdEnabled" type="checkbox" style="width:auto"> 掲載を有効にする</label>
             <div class="regional-ad-actions"><button class="button primary" type="submit">広告を保存</button><button id="regionalAdCancel" class="button" type="button">編集を取り消す</button></div>
@@ -1072,8 +1069,11 @@
     let regionalAdMetrics = {};
     let editingRegionalAdId = "";
     let twiplaImportSequence = 0;
+    const selectedRegionalAds = new Set();
+    let regionalAdActionRunning = false;
     const regionalAdRegions = ["北海道", "東北", "関東", "中部", "関西", "中国", "四国", "九州", "沖縄"];
     const regionalAdSurfaceLabels = {public_room:"公開部屋", score_attack:"スコアアタック"};
+    const regionalAdPriorityLabels = {high:"高", normal:"標準", low:"低"};
     const regionalAdBackgrounds = {
       standard:{label:"標準", color:"#fffaf0"}, blue:{label:"青", color:"#eef6ff"},
       green:{label:"緑", color:"#eef9f1"}, orange:{label:"オレンジ", color:"#fff3e5"},
@@ -1087,6 +1087,13 @@
       return Number.isNaN(date.valueOf()) ? "" : new Date(date.valueOf() + 9 * 3600000).toISOString().slice(0,16);
     }
     function regionalAdDateIso(value) { return value ? `${value}:00+09:00` : ""; }
+    function syncRegionalAdFormOptions() {
+      regionalAdField("Targets").hidden = regionalAdField("TargetMode").value !== "regional";
+      const noEnd = regionalAdField("NoEnd").checked;
+      regionalAdField("EndField").hidden = noEnd;
+      regionalAdField("EndsAt").disabled = noEnd;
+      regionalAdField("EndsAt").required = !noEnd;
+    }
     function resetRegionalAdForm(ad = null) {
       twiplaImportSequence++;
       regionalAdField("TwiplaUrl").value = /^https?:\/\/(?:www\.)?twipla\.jp\/events\/\d+\/?(?:[?#].*)?$/.test(ad?.url || "") ? ad.url : "";
@@ -1099,14 +1106,18 @@
       regionalAdField("Message").value = ad?.message || "";
       regionalAdField("Url").value = ad?.url || "";
       regionalAdField("BackgroundTheme").value = regionalAdBackgrounds[ad?.background_theme] ? ad.background_theme : "standard";
+      regionalAdField("Priority").value = regionalAdPriorityLabels[ad?.priority] ? ad.priority : "normal";
+      regionalAdField("TargetMode").value = ad?.regions?.length ? "regional" : "nationwide";
       const start = new Date();
       start.setMinutes(0, 0, 0);
       regionalAdField("StartsAt").value = regionalAdDateInput(ad?.starts_at || start.toISOString());
-      regionalAdField("EndsAt").value = regionalAdDateInput(ad?.ends_at || new Date(start.valueOf() + 7 * 86400000).toISOString());
+      regionalAdField("EndsAt").value = regionalAdDateInput(ad ? ad.ends_at : new Date(start.valueOf() + 7 * 86400000).toISOString());
+      regionalAdField("NoEnd").checked = ad?.ends_at === null;
       regionalAdField("Enabled").checked = ad?.enabled ?? false;
       document.querySelectorAll('#regionalAdTargets input').forEach(input => { input.checked = !!ad?.regions?.includes(input.value); });
       const surfaces = ad?.surfaces || (ad ? ["public_room"] : ["public_room", "score_attack"]);
       document.querySelectorAll('#regionalAdSurfaces input').forEach(input => { input.checked = surfaces.includes(input.value); });
+      syncRegionalAdFormOptions();
     }
     async function importRegionalAdFromTwipla() {
       const button = regionalAdField("TwiplaImport");
@@ -1131,6 +1142,8 @@
         regionalAdField("Url").value = draft.url;
         regionalAdField("StartsAt").value = regionalAdDateInput(draft.starts_at);
         regionalAdField("EndsAt").value = regionalAdDateInput(draft.ends_at);
+        regionalAdField("NoEnd").checked = false;
+        syncRegionalAdFormOptions();
         regionalAdField("Enabled").checked = false;
         const event = data.event;
         const preview = regionalAdField("TwiplaEvent");
@@ -1152,47 +1165,58 @@
         if (sequence === twiplaImportSequence) button.disabled = false;
       }
     }
-    function renderRegionalAdCarouselSets() {
-      const target = document.getElementById("regionalAdCarouselSets");
-      const groups = new Map();
-      regionalAds.forEach(ad => {
-        const targets = ad.regions?.length ? ad.regions : ["全国共通"];
-        const surfaces = ad.surfaces || ["public_room"];
-        targets.forEach(region => surfaces.forEach(surface => {
-          const key = [surface, region, ad.starts_at, ad.ends_at].join("|");
-          if (!groups.has(key)) groups.set(key, {surface, region, startsAt:ad.starts_at, endsAt:ad.ends_at, ads:[]});
-          groups.get(key).ads.push(ad);
-        }));
-      });
-      if (!groups.size) {
-        target.innerHTML = '<p class="muted">広告を保存すると、ここに横スライドの組み合わせが表示されます。</p>';
-        return;
-      }
-      target.innerHTML = [...groups.values()].map(group => {
-        const ads = group.ads.slice(0, 3);
-        const flow = [];
-        for (let index = 0; index < 3; index += 1) {
-          const ad = ads[index];
-          const background = regionalAdBackground(ad?.background_theme);
-          const item = ad
-            ? `<span class="regional-ad-set-item${ad.enabled ? "" : " disabled"}" style="background:${background.color}">広告${index + 1}：${escapeHtml(ad.title)}${ad.enabled ? "" : "（停止中）"}</span>`
-            : `<span class="regional-ad-set-item regional-ad-set-empty">広告${index + 1}：未登録</span>`;
-          if (index > 0) flow.push('<span class="regional-ad-set-arrow" aria-hidden="true">→</span>');
-          flow.push(item);
-        }
-        const remaining = Math.max(0, 3 - ads.length);
-        return `<div class="regional-ad-set"><div class="regional-ad-set-heading"><strong>${escapeHtml(regionalAdSurfaceLabels[group.surface] || group.surface)}・${escapeHtml(group.region)}</strong><span class="regional-ad-set-period">${escapeHtml(regionalAdDateInput(group.startsAt))} 〜 ${escapeHtml(regionalAdDateInput(group.endsAt))}</span></div><div class="regional-ad-set-flow">${flow.join("")}</div>${remaining ? `<p class="muted" style="margin:8px 0 0">あと${remaining}件、同じ条件で広告を登録できます。</p>` : '<p class="muted" style="margin:8px 0 0">3件の横スライド広告が設定されています。</p>'}</div>`;
-      }).join("");
+    function syncRegionalAdVisibilityButton() {
+      const button = regionalAdField("VisibilityAction");
+      button.textContent = regionalAdField("ShowHidden").checked ? "一覧に戻す" : "一覧から隠す";
+      button.disabled = regionalAdActionRunning || !selectedRegionalAds.size;
     }
     function renderRegionalAds() {
       const now = Date.now();
-      document.getElementById("regionalAdRows").innerHTML = regionalAds.map(ad => {
-        const state = !ad.enabled ? "停止中" : now < Date.parse(ad.starts_at) ? "開始前" : now >= Date.parse(ad.ends_at) ? "終了" : "掲載中";
+      const showHidden = regionalAdField("ShowHidden").checked;
+      const visible = regionalAds.filter(ad => (ad.hidden_from_list === true) === showHidden);
+      const visibleIds = new Set(visible.map(ad => ad.id));
+      for (const id of selectedRegionalAds) if (!visibleIds.has(id)) selectedRegionalAds.delete(id);
+      regionalAdField("Rows").innerHTML = visible.map(ad => {
+        const ended = !!ad.ends_at && now >= Date.parse(ad.ends_at);
+        const state = !ad.enabled ? "停止中" : now < Date.parse(ad.starts_at) ? "開始前" : ended ? "終了" : "掲載中";
         const background = regionalAdBackground(ad.background_theme);
         const surfaces = ad.surfaces || ["public_room"];
-        return `<tr><td>${escapeHtml(ad.title)}</td><td><span class="regional-ad-background-chip" style="background:${background.color}">${background.label}</span></td><td>${escapeHtml(ad.regions.length ? ad.regions.join("・") : "全国共通")}</td><td>${escapeHtml(surfaces.map(item => regionalAdSurfaceLabels[item] || item).join("・"))}</td><td>${escapeHtml(regionalAdDateInput(ad.starts_at))} 〜 ${escapeHtml(regionalAdDateInput(ad.ends_at))}</td><td>${state}</td><td><button class="button regional-ad-edit" type="button" data-id="${escapeHtml(ad.id)}">編集</button> <button class="button danger regional-ad-delete" type="button" data-id="${escapeHtml(ad.id)}">削除</button></td></tr>`;
-      }).join("") || '<tr><td colspan="7">広告はまだありません。</td></tr>';
-      renderRegionalAdCarouselSets();
+        const title = escapeHtml(ad.title);
+        const id = escapeHtml(ad.id);
+        const start = regionalAdDateInput(ad.starts_at).replace("T", " ");
+        const end = ad.ends_at ? regionalAdDateInput(ad.ends_at).replace("T", " ") : "無期限";
+        return `<tr><td><input type="checkbox" data-ad-select="${id}" aria-label="${title}を選択" ${selectedRegionalAds.has(ad.id) ? "checked" : ""}></td>
+          <td>${title}</td><td><span class="regional-ad-background-chip" style="background:${background.color}">${background.label}</span></td>
+          <td>${escapeHtml(ad.regions.length ? ad.regions.join("・") : "全国共通")}</td>
+          <td>${escapeHtml(surfaces.map(item => regionalAdSurfaceLabels[item] || item).join("・"))}</td>
+          <td>${regionalAdPriorityLabels[ad.priority] || regionalAdPriorityLabels.normal}</td>
+          <td>${escapeHtml(start)} 〜 ${escapeHtml(end)}</td><td>${state}</td>
+          <td><button class="button regional-ad-edit" type="button" data-id="${id}">編集</button>
+          ${ad.enabled && !ended ? `<button class="button regional-ad-stop" type="button" data-id="${id}">掲載を停止する</button>` : ""}
+          <button class="button danger regional-ad-delete" type="button" data-id="${id}">削除</button></td></tr>`;
+      }).join("") || `<tr><td colspan="9">${showHidden ? "隠した広告はありません。" : "一覧に表示する広告はありません。"}</td></tr>`;
+      syncRegionalAdVisibilityButton();
+    }
+    async function runRegionalAdAction(action, adIds) {
+      if (regionalAdActionRunning || !adIds.length) return;
+      const status = regionalAdField("Status");
+      regionalAdActionRunning = true;
+      syncRegionalAdVisibilityButton();
+      status.textContent = "保存しています...";
+      try {
+        const data = await api("/admin/api/regional-ads/actions", {method:"PATCH", body:JSON.stringify({action, ad_ids:adIds})});
+        regionalAds = data.ads;
+        regionalAdMetrics = data.metrics || regionalAdMetrics;
+        if (action !== "stop") adIds.forEach(id => selectedRegionalAds.delete(id));
+        if (action === "stop" && adIds.includes(editingRegionalAdId)) regionalAdField("Enabled").checked = false;
+        renderRegionalAds();
+        status.textContent = {hide:"一覧から隠しました。", restore:"一覧に戻しました。", stop:"掲載を停止しました。"}[action];
+        if (action === "stop") await previewRegionalAd();
+      } catch (error) { status.textContent = error.message; }
+      finally {
+        regionalAdActionRunning = false;
+        syncRegionalAdVisibilityButton();
+      }
     }
     async function loadRegionalAds() {
       const status = document.getElementById("regionalAdStatus");
@@ -2968,6 +2992,22 @@
     resetRegionalAdForm();
     document.getElementById("regionalAdNew").addEventListener("click", () => resetRegionalAdForm());
     document.getElementById("regionalAdCancel").addEventListener("click", () => resetRegionalAdForm());
+    regionalAdField("TargetMode").addEventListener("change", syncRegionalAdFormOptions);
+    regionalAdField("NoEnd").addEventListener("change", syncRegionalAdFormOptions);
+    regionalAdField("ShowHidden").addEventListener("change", () => {
+      selectedRegionalAds.clear();
+      renderRegionalAds();
+    });
+    regionalAdField("VisibilityAction").addEventListener("click", () => {
+      void runRegionalAdAction(regionalAdField("ShowHidden").checked ? "restore" : "hide", [...selectedRegionalAds]);
+    });
+    regionalAdField("Rows").addEventListener("change", event => {
+      const checkbox = event.target.closest("input[data-ad-select]");
+      if (!checkbox) return;
+      if (checkbox.checked) selectedRegionalAds.add(checkbox.dataset.adSelect);
+      else selectedRegionalAds.delete(checkbox.dataset.adSelect);
+      syncRegionalAdVisibilityButton();
+    });
     document.getElementById("regionalAdTwiplaImport").addEventListener("click", importRegionalAdFromTwipla);
     document.getElementById("regionalAdRefresh").addEventListener("click", loadRegionalAds);
     document.getElementById("regionalAdPositionSave").addEventListener("click", async () => {
@@ -2990,6 +3030,10 @@
       const ad = regionalAds.find(item => item.id === button.dataset.id);
       if (!ad) return;
       if (button.classList.contains("regional-ad-edit")) { resetRegionalAdForm(ad); regionalAdField("Title").focus(); return; }
+      if (button.classList.contains("regional-ad-stop")) {
+        await runRegionalAdAction("stop", [ad.id]);
+        return;
+      }
       if (!confirm(`「${ad.title}」を削除しますか？`)) return;
       try {
         const data = await api("/admin/api/regional-ads", {method:"PUT", body:JSON.stringify({ads:regionalAds.filter(item => item.id !== ad.id), position:regionalAdPosition()})});
@@ -3001,13 +3045,17 @@
       event.preventDefault();
       const status = document.getElementById("regionalAdStatus");
       const start = regionalAdDateIso(regionalAdField("StartsAt").value);
-      const end = regionalAdDateIso(regionalAdField("EndsAt").value);
-      if (Date.parse(end) <= Date.parse(start)) { status.textContent = "終了日時は開始日時より後にしてください。"; return; }
+      const end = regionalAdField("NoEnd").checked ? null : regionalAdDateIso(regionalAdField("EndsAt").value);
+      if (end !== null && (!end || Date.parse(end) <= Date.parse(start))) { status.textContent = "終了日時は開始日時より後にしてください。"; return; }
+      const isRegional = regionalAdField("TargetMode").value === "regional";
+      const regions = isRegional ? [...document.querySelectorAll('#regionalAdTargets input:checked')].map(input => input.value) : [];
+      if (isRegional && !regions.length) { status.textContent = "対象地方を1つ以上選んでください。"; return; }
       const ad = {
         id: editingRegionalAdId || crypto.randomUUID().replaceAll("-", ""),
         title:regionalAdField("Title").value.trim(), message:regionalAdField("Message").value.trim(),
-        url:regionalAdField("Url").value.trim(), regions:[...document.querySelectorAll('#regionalAdTargets input:checked')].map(input => input.value),
+        url:regionalAdField("Url").value.trim(), regions,
         background_theme:regionalAdField("BackgroundTheme").value,
+        priority:regionalAdField("Priority").value,
         surfaces:[...document.querySelectorAll('#regionalAdSurfaces input:checked')].map(input => input.value),
         starts_at:start, ends_at:end, enabled:regionalAdField("Enabled").checked,
       };

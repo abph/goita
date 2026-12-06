@@ -216,7 +216,7 @@ function resize(width) {
   await context.window.goitaRegionalAds.sync("public_room", "room-b", "two");
   const nextImpressions = metricBodies.filter(item => item.event === "impression");
   assert.equal(nextImpressions.length, 3);
-  assert.equal(nextImpressions[2].ad_id, "regional-b", "the starting ad rotates between visits");
+  assert.equal(nextImpressions[2].ad_id, "regional-a", "each visit starts with the highest eligible ad");
   assert.equal(nextImpressions[2].viewer_first, false);
   assert.equal(nextImpressions[2].surface_viewer_first, false);
 

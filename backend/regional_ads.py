@@ -15,6 +15,7 @@ from backend.analytics_geo import infer_country_code, infer_prefecture
 REGIONS = ("北海道", "東北", "関東", "中部", "関西", "中国", "四国", "九州", "沖縄")
 SURFACES = ("public_room", "score_attack")
 BACKGROUND_THEMES = ("standard", "blue", "green", "orange", "pink", "gray")
+PRIORITIES = {"high": 0, "normal": 1, "low": 2}
 PREFECTURE_REGIONS = {
     "北海道": "北海道",
     **{name + "県": "東北" for name in ("青森", "岩手", "宮城", "秋田", "山形", "福島")},
@@ -62,6 +63,7 @@ def normalize_ads(raw: Any) -> list[dict[str, Any]]:
         regions = item.get("regions")
         surfaces = item.get("surfaces", ["public_room"])
         background_theme = str(item.get("background_theme") or "standard").strip()
+        priority = item.get("priority", "normal")
         if not AD_ID_RE.fullmatch(ad_id) or ad_id in ids:
             raise HTTPException(400, "広告IDが正しくありません")
         if not title or len(title) > 40 or not message or len(message) > 200:
@@ -79,38 +81,26 @@ def normalize_ads(raw: Any) -> list[dict[str, Any]]:
             raise HTTPException(400, "広告の表示場所が正しくありません")
         if background_theme not in BACKGROUND_THEMES:
             raise HTTPException(400, "広告の背景色が正しくありません")
+        if not isinstance(priority, str) or priority not in PRIORITIES:
+            raise HTTPException(400, "広告の優先度が正しくありません")
         if url:
             parsed = urlparse(url)
             if parsed.scheme not in ("http", "https") or not parsed.netloc or len(url) > 2048:
                 raise HTTPException(400, "リンク先URLが正しくありません")
-        start, end = _date(item.get("starts_at")), _date(item.get("ends_at"))
-        if end <= start:
+        start = _date(item.get("starts_at"))
+        end = None if "ends_at" in item and item["ends_at"] is None else _date(item.get("ends_at"))
+        if end is not None and end <= start:
             raise HTTPException(400, "終了日時は開始日時より後にしてください")
         ids.add(ad_id)
         result.append({
             "id": ad_id, "title": title, "message": message, "url": url,
-            "regions": regions, "starts_at": start.isoformat(), "ends_at": end.isoformat(),
+            "regions": regions, "starts_at": start.isoformat(), "ends_at": end.isoformat() if end else None,
             "surfaces": surfaces,
             "background_theme": background_theme,
+            "priority": priority,
+            "hidden_from_list": item.get("hidden_from_list") is True,
             "enabled": bool(item.get("enabled", False)),
         })
-    for target in (*REGIONS, "全国共通"):
-        for surface in SURFACES:
-            events: list[tuple[str, int]] = []
-            for item in result:
-                targets = set(item["regions"]) or {"全国共通"}
-                if not item["enabled"] or target not in targets or surface not in item["surfaces"]:
-                    continue
-                events.append((item["starts_at"], 1))
-                events.append((item["ends_at"], -1))
-            active_count = 0
-            for _timestamp, delta in sorted(events, key=lambda event: (event[0], event[1])):
-                active_count += delta
-                if active_count > 3:
-                    raise HTTPException(
-                        400,
-                        "同じ期間・同じ地方・同じ表示場所に掲載できる広告は3件までです",
-                    )
     return result
 
 
@@ -128,11 +118,13 @@ def select_ads(
         ad for ad in ads
         if ad["enabled"]
         and surface in ad.get("surfaces", ["public_room"])
-        and ad["starts_at"] <= current < ad["ends_at"]
+        and (not ad["regions"] or region in ad["regions"])
+        and ad["starts_at"] <= current
+        and (ad["ends_at"] is None or current < ad["ends_at"])
     ]
-    regional = [ad for ad in active if region and region in ad["regions"]]
-    common = [ad for ad in active if not ad["regions"]]
-    return (regional + common)[:3]
+    # A stable sort keeps registration order for ads with the same rank and targeting.
+    active.sort(key=lambda ad: (PRIORITIES[ad.get("priority", "normal")], not ad["regions"]))
+    return active[:3]
 
 
 def select_ad(

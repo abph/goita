@@ -95,6 +95,12 @@ def test_zero_impressions_have_no_fabricated_ctr(store):
     assert item["regions"][0]["click_rate"] is None
 
 
+def test_unlimited_hidden_ads_remain_in_reports(store):
+    entry = dict(ADS[0], ends_at=None, hidden_from_list=True)
+    item = build_regional_ad_report(store, [entry], "7", now=NOW)["items"][0]
+    assert item["status"] == "掲載中" and item["impressions"] == 25
+
+
 def test_empty_ads_and_unused_ad_are_included_as_zero_without_exposing_other_ids(store):
     empty = build_regional_ad_report(store, [], "all", now=NOW)
     assert empty["items"] == [] and empty["period_start"] is None
