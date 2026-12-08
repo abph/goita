@@ -3000,7 +3000,7 @@
       :root {
         --chat-panel-width: min(var(--mobile-chat-width, 200px), calc(100vw - 28px));
         --chat-panel-height: min(var(--mobile-chat-height), calc(100vh - 120px));
-        --mobile-chat-people-width: 92px;
+        --mobile-chat-people-width: 104px;
       }
       .seat-btn {
         padding: 3px 9px;
@@ -3129,16 +3129,48 @@
       }
       #chatPanel.chat-people-visible .lobby-person-row,
       #lobbyChatPanel.chat-people-visible .lobby-person-row {
-        padding: 1px 0;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 2px 0;
+        padding: 3px 0;
+      }
+      :is(#chatPanel, #lobbyChatPanel).chat-people-visible .lobby-person-identity {
+        display: contents;
+      }
+      :is(#chatPanel, #lobbyChatPanel).chat-people-visible .lobby-person-identity .player-icon {
+        grid-area: 1 / 1;
+        width: 16px;
+        height: 16px;
+        margin-inline-end: 3px;
+      }
+      :is(#chatPanel, #lobbyChatPanel).chat-people-visible .lobby-person-medal {
+        grid-area: 1 / 3;
+        margin-inline-start: 3px;
+      }
+      :is(#chatPanel, #lobbyChatPanel).chat-people-visible .player-tag-badge.lobby-player-tag {
+        grid-area: 3 / 1 / auto / -1;
+        justify-self: start;
+        display: block;
+        box-sizing: border-box;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       #chatPanel.chat-people-visible .lobby-person-name,
       #lobbyChatPanel.chat-people-visible .lobby-person-name {
+        grid-area: 1 / 2;
         font-size: 11px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       #chatPanel.chat-people-visible .lobby-person-location,
       #lobbyChatPanel.chat-people-visible .lobby-person-location {
+        grid-area: 2 / 1 / auto / -1;
         font-size: 9px;
         line-height: 1.3;
+        overflow-wrap: anywhere;
       }
       #chatPanel.chat-people-visible .lobby-people-empty,
       #lobbyChatPanel.chat-people-visible .lobby-people-empty {
@@ -16006,7 +16038,7 @@ function buildSitePeopleFragment(sitePeople){
       identity.appendChild(name);
       if(person?.score_title?.medal){
         const titleBadge = document.createElement("span");
-        titleBadge.className = "lobby-player-tag";
+        titleBadge.className = "lobby-player-tag lobby-person-medal";
         titleBadge.title = String(person.score_title.label || "");
         titleBadge.textContent = String(person.score_title.medal);
         identity.appendChild(titleBadge);
