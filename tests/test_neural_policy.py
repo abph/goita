@@ -630,8 +630,19 @@ def test_experimental_history_never_keeps_an_opponent_hidden_piece() -> None:
     }
 
 
-def test_false_big_kyosha_signal_is_locked_against_neural_override() -> None:
+def _set_neural_preference(monkeypatch, preferred):
+    class FixedRanking:
+        def rank_actions(self, _payload, actions):
+            ranking = [(action, 5.0 if action == preferred else 1.0) for action in actions]
+            return sorted(ranking, key=lambda item: item[1], reverse=True)
+
+    monkeypatch.setattr(ExperimentalAI2RuleBasedAgent, "_shared_neural_model", FixedRanking())
+    monkeypatch.setattr(ExperimentalAI2RuleBasedAgent, "_shared_neural_error", None)
+
+
+def test_false_big_kyosha_signal_is_locked_against_neural_override(monkeypatch) -> None:
     """Regression for 2026-10-02 B turn 7 review in 強化中AI2."""
+    _set_neural_preference(monkeypatch, ("attack", None, "2"))
     state = GoitaState(
         {
             "A": list("11345567"),
@@ -670,8 +681,9 @@ def test_false_big_kyosha_signal_is_locked_against_neural_override() -> None:
     assert agent.last_neural_shadow["current_choice_status"] == "rule_locked"
 
 
-def test_enemy_reserve_replan_is_locked_against_neural_override() -> None:
+def test_enemy_reserve_replan_is_locked_against_neural_override(monkeypatch) -> None:
     """The 2026-10-02 D turn 6 correction remains final in 強化中AI2."""
+    _set_neural_preference(monkeypatch, ("attack", None, "3"))
     state = GoitaState(
         {
             "A": list("11113478"),
@@ -715,8 +727,9 @@ def test_enemy_reserve_replan_is_locked_against_neural_override() -> None:
     assert agent.last_neural_shadow["current_choice_status"] == "rule_locked"
 
 
-def test_truthful_first_pair_signal_agrees_with_global_neural_choice() -> None:
+def test_truthful_first_pair_signal_agrees_with_global_neural_choice(monkeypatch) -> None:
     """Regression for 2026-10-02 round 4, A turn 10 in 強化中AI2."""
+    _set_neural_preference(monkeypatch, ("attack", None, "2"))
     state = GoitaState(
         {
             "A": list("12128716"),
