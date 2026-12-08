@@ -29,6 +29,7 @@ from goita_ai2.experimental_ai2.public_response_inference import PublicResponseI
 from goita_ai2.experimental_ai2.upside_search import UpsideSearchMixin
 from goita_ai2.experimental_ai2.final_shi_continuation import FinalShiContinuationMixin
 from goita_ai2.experimental_ai2.shi_support_change import ShiSupportChangeMixin
+from goita_ai2.experimental_ai2.shi_opening_purpose import ShiOpeningPurposeMixin
 from goita_ai2.experimental_ai2.live_plan_review import LivePlanReviewMixin
 from goita_ai2.experimental_ai2.late_receive import LateReceiveMixin
 from goita_ai2.experimental_ai2.opening_pair_receive import OpeningPairReceiveMixin
@@ -46,7 +47,8 @@ MODEL_PATH = Path(__file__).resolve().parent / "data" / "neural_policy.json"
 
 class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, OpeningReceivePlansMixin, AttackAndBlockPlanMixin, LivePlanReviewMixin, MiddleSignalInferenceMixin, OpeningPairReceiveMixin, LateReceiveMixin, ShiSupportChangeMixin, FinalShiContinuationMixin, PublicResponseInferenceMixin, UpsideSearchMixin,
                      PlannedBlockReserveMixin, BeliefEndgameMixin, FirstShiApprovalMixin,
-                     ShiBlockReserveMixin, LanceReserveMixin, KyoshaContinuationMixin, CurrentRuleBasedAgent):
+                     ShiBlockReserveMixin, LanceReserveMixin, KyoshaContinuationMixin,
+                     ShiOpeningPurposeMixin, CurrentRuleBasedAgent):
     """Keep the current AI decision unless its own scores show a close tie."""
 
     _shared_neural_model: Optional[NeuralPolicyModel] = None

@@ -106,6 +106,8 @@ class LivePlanReviewMixin:
                         else "ally_public_action" if self._same_team(actor, self.me)
                         else "enemy_public_action"],
         }
+        if tr.get("opening_shi_receive_probe") and not tr.get("shi_attack_mode"):
+            review["reasons"].append("opening_shi_keep_receive_width")
         if state.finished or not hand:
             review.update(status="finished", attacks=[], needs_deep_review=False)
         else:
