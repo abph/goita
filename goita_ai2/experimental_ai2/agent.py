@@ -799,6 +799,7 @@ class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, 
         attacker = state.attacker
         if not (
             state.phase == "receive"
+            and self.last_score_fallback_detail != "receive_stop_enemy_reach_keep_own_finish"
             and attacker is not None
             and not self._same_team(attacker, player)
             and len(state.hands.get(attacker, ())) == 2

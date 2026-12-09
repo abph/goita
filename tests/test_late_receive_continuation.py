@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from goita_ai2.decision_check import replay
+from goita_ai2.decision_check import apply_action, replay
 from goita_ai2.experimental_ai2 import RuleBasedAgent
 from goita_ai2.current_ai.agent import RuleBasedAgent as CurrentAgent
 from goita_ai2.current_ai.endgame import ForcedWinStatus
@@ -187,6 +187,86 @@ def test_actual_enemy_cards_do_not_change_comparison():
         result.pop("elapsed_ms")
         results.append(result)
     assert results[0] == results[1]
+
+
+def enemy_reach_counterattack_position(*, search=False, swap_unseen=False, swap_lance_horse=False):
+    hands = {"A": "11511442", "B": "53518324", "C": "23175136", "D": "17249611"}
+    history = [
+        ("A", ("attack_after_block", "1", "1")), ("B", ("pass", None, None)),
+        ("C", ("receive", "1", None)), ("C", ("attack", None, "3")),
+        ("D", ("pass", None, None)), ("A", ("pass", None, None)),
+        ("B", ("receive", "3", None)), ("B", ("attack", None, "5")),
+        ("C", ("pass", None, None)), ("D", ("pass", None, None)),
+        ("A", ("receive", "5", None)), ("A", ("attack", None, "4")),
+        ("B", ("receive", "4", None)), ("B", ("attack", None, "5")),
+        ("C", ("receive", "5", None)), ("C", ("attack", None, "7")),
+        ("D", ("receive", "7", None)), ("D", ("attack", None, "1")),
+        ("A", ("receive", "1", None)), ("A", ("attack", None, "2")),
+    ]
+    agent = RuleBasedAgent()
+    agent.TIME_SEARCH_ENABLED = search
+    agent.TIME_SEARCH_BACKGROUND_ENABLED = False
+    agent._relative_hand_rank_table = {}
+    if swap_lance_horse:
+        swap = str.maketrans("23", "32")
+        hands = {seat: hand.translate(swap) for seat, hand in hands.items()}
+        history = [(seat, (kind, block.translate(swap) if block else None, attack.translate(swap) if attack else None))
+                   for seat, (kind, block, attack) in history]
+    state = replay({"initial_hands": {seat: list(hand) for seat, hand in hands.items()},
+                    "dealer": "A", "player": "B", "initial_score": {"AC": 50, "BD": 0},
+                    "history": [{"player": seat, "action": action} for seat, action in history]}, agent)
+    if swap_unseen:
+        state.hands["C"].remove("3")
+        state.hands["D"].remove("1")
+        state.hands["C"].append("1")
+        state.hands["D"].append("3")
+    return state, agent
+
+
+@pytest.mark.parametrize("search", [False, True])
+def test_first_lance_at_enemy_reach_takes_own_royal_finish_route(search):
+    state, agent = enemy_reach_counterattack_position(search=search)
+    receive = agent.select_action(state, "B", state.legal_actions("B"))
+    assert receive == ("receive", "2", None)
+    assert agent.last_score_fallback_detail == "receive_stop_enemy_reach_keep_own_finish"
+    assert agent.last_rule_search_authority == "strong"
+    plan = agent.last_attack_candidate_snapshot["enemy_reach_counterattack"]
+    assert plan["remaining_pair"] == ("1", "8")
+    assert plan["proven"] is False
+    assert not agent.last_neural_shadow["applied"]
+    if not search:
+        assert plan["previous_response"] == ("pass", None, None)
+
+    apply_action(state, "B", receive, agent)
+    attack = agent.select_action(state, "B", state.legal_actions("B"))
+    assert attack == ("attack", None, "3")
+    assert agent.last_score_fallback_detail == "attack_after_stopping_enemy_reach"
+    assert agent.last_attack_candidate_snapshot["enemy_reach_counterattack"] == plan
+    assert "pending_late_receive_route" not in agent._track[id(state)]
+    apply_action(state, "B", attack)
+    for seat in "CDA":
+        apply_action(state, seat, ("pass", None, None))
+    apply_action(state, "B", ("attack_after_block", "1", "8"))
+    assert state.winner == "B" and state.team_score["BD"] == 50
+
+
+def test_enemy_reach_counterattack_neither_reads_actual_hands_nor_applies_to_risk_mode():
+    state, agent = enemy_reach_counterattack_position()
+    alternate, alternate_agent = enemy_reach_counterattack_position(swap_unseen=True)
+    review = agent._enemy_reach_counterattack(state, "B", state.legal_actions("B"))
+    assert review is not None
+    assert review == alternate_agent._enemy_reach_counterattack(alternate, "B", alternate.legal_actions("B"))
+    agent.final_shi_risk = True
+    assert agent._enemy_reach_counterattack(state, "B", state.legal_actions("B")) is None
+
+
+def test_enemy_reach_counterattack_also_stops_a_horse_attack():
+    state, agent = enemy_reach_counterattack_position(swap_lance_horse=True)
+    receive = agent.select_action(state, "B", state.legal_actions("B"))
+    assert receive == ("receive", "3", None)
+    assert agent.last_score_fallback_detail == "receive_stop_enemy_reach_keep_own_finish"
+    apply_action(state, "B", receive, agent)
+    assert agent.select_action(state, "B", state.legal_actions("B")) == ("attack", None, "2")
 
 
 def test_incomplete_comparison_and_immediate_threat_do_not_install_a_route():

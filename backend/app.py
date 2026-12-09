@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple, Set, Literal
@@ -106,6 +107,7 @@ from backend.score_attack_audit import (
 )
 from backend.trace_results import TraceStore, get_trace_store
 from backend.score_rooms import ScoreRoomGuard, score_lifespan, is_score_room, IDLE_SECONDS
+from backend.discord_voice import DiscordVoicePresence, is_discord_id
 from backend.member_room_api import create_member_room_router
 from backend.member_kifu import MemberKifuStore
 from backend.member_kifu_auto import save_connected_round, send_save_result
@@ -285,7 +287,11 @@ LOBBY_ROOM_SETTINGS = {
         "LOBBY_PRIVATE_ROOM_COUNT", 4, 0, len(LOBBY_PRIVATE_ROOM_IDS)
     ),
     "public_board_previews_enabled": False,
+    "discord_voice": {"mode": "normal", "channel_ids": []},
 }
+DISCORD_VOICE = DiscordVoicePresence(
+    os.getenv("DISCORD_BOT_TOKEN", ""), os.getenv("DISCORD_GUILD_ID", ""),
+)
 LOBBY_SETTINGS_STORAGE_KEY = "__lobby__"
 PRIVATE_ROOM_AD_SETTINGS: Dict[str, Dict[str, Any]] = {
     game_id: {
@@ -1771,7 +1777,28 @@ def _effective_revealed_hand_seats(
     return revealed - _seat_set(game.get("auto_reveal_blocked_seats", []))
 
 
-app = FastAPI(title="Goita FastAPI (Render-ready)", lifespan=score_lifespan)
+async def _apply_discord_voice_display() -> None:
+    settings = LOBBY_ROOM_SETTINGS["discord_voice"]
+    await DISCORD_VOICE.set_channels(settings["channel_ids"] if settings["mode"] == "count" else [])
+
+
+@asynccontextmanager
+async def app_lifespan(app):
+    async with score_lifespan(app):
+        await _apply_discord_voice_display()
+        try:
+            yield
+        finally:
+            await DISCORD_VOICE.set_channels([])
+
+
+app = FastAPI(title="Goita FastAPI (Render-ready)", lifespan=app_lifespan)
+
+
+@app.get("/api/discord-voice")
+async def discord_voice_count():
+    enabled = LOBBY_ROOM_SETTINGS["discord_voice"]["mode"] == "count"
+    return JSONResponse({"count": DISCORD_VOICE.count if enabled else None}, headers={"Cache-Control": "no-store"})
 
 app.add_middleware(
     CORSMiddleware,
@@ -2776,11 +2803,17 @@ class PublicRoomAdSettingsRequest(PrivateRoomAdSettingsRequest):
     survey_ends_at: str = Field(default="2026-09-26T00:00:00+09:00", max_length=40)
 
 
+class DiscordVoiceSettings(BaseModel):
+    mode: Literal["normal", "count"] = "normal"
+    channel_ids: List[str] = Field(default_factory=list, max_length=20)
+
+
 class LobbySettingsUpdateRequest(BaseModel):
     admin_password: str
     main_room_count: int = Field(ge=1, le=len(LOBBY_MAIN_ROOM_IDS))
     private_room_count: int = Field(ge=0, le=len(LOBBY_PRIVATE_ROOM_IDS))
     public_board_previews_enabled: bool = False
+    discord_voice: Optional[DiscordVoiceSettings] = None
     main_room_names: Optional[Dict[str, str]] = None
     private_room_ads: Optional[Dict[str, PrivateRoomAdSettingsRequest]] = None
     public_room_ads: Optional[Dict[str, PublicRoomAdSettingsRequest]] = None
@@ -2799,6 +2832,7 @@ class AdminLobbySettingsUpdateRequest(BaseModel):
     main_room_count: int = Field(ge=1, le=len(LOBBY_MAIN_ROOM_IDS))
     private_room_count: int = Field(ge=0, le=len(LOBBY_PRIVATE_ROOM_IDS))
     public_board_previews_enabled: bool = False
+    discord_voice: Optional[DiscordVoiceSettings] = None
     main_room_names: Optional[Dict[str, str]] = None
     private_room_ads: Optional[Dict[str, PrivateRoomAdSettingsRequest]] = None
     public_room_ads: Optional[Dict[str, PublicRoomAdSettingsRequest]] = None
@@ -3060,6 +3094,7 @@ def _format_ai_attack_candidates(agent: Any) -> str:
         or snapshot.get("block_alternatives")
         or (snapshot.get("chosen") or {}).get("block")
         or snapshot.get("late_receive_comparison")
+        or snapshot.get("enemy_reach_counterattack")
         or snapshot.get("opening_shared_pair")
         or snapshot.get("lance_reserve")
         or snapshot.get("public_receive_proof")
@@ -4488,6 +4523,7 @@ def _lobby_management_settings() -> Dict[str, Any]:
         "public_board_previews_enabled": LOBBY_ROOM_SETTINGS[
             "public_board_previews_enabled"
         ],
+        "discord_voice": copy.deepcopy(LOBBY_ROOM_SETTINGS["discord_voice"]),
         "main_room_names": copy.deepcopy(MAIN_ROOM_NAMES),
         "private_room_ads": copy.deepcopy(PRIVATE_ROOM_AD_SETTINGS),
         "public_room_ads": copy.deepcopy(PUBLIC_ROOM_AD_SETTINGS),
@@ -4495,6 +4531,15 @@ def _lobby_management_settings() -> Dict[str, Any]:
         "regional_ad_position": REGIONAL_AD_POSITION,
         "gathering_event": copy.deepcopy(GATHERING_EVENT_SETTINGS),
     }
+
+
+def _normalized_discord_voice_settings(config: DiscordVoiceSettings) -> Dict[str, Any]:
+    channels = list(dict.fromkeys(value.strip() for value in config.channel_ids))
+    if any(not is_discord_id(channel) for channel in channels):
+        raise ValueError("ボイスチャンネルIDは17〜20桁の半角数字で入力してください。")
+    if config.mode == "count" and not channels:
+        raise ValueError("人数表示版では、ボイスチャンネルIDを1つ以上入力してください。")
+    return {"mode": config.mode, "channel_ids": channels}
 
 
 def _apply_lobby_management_settings(settings: Dict[str, Any]) -> None:
@@ -4541,6 +4586,12 @@ def _apply_lobby_management_settings(settings: Dict[str, Any]) -> None:
         LOBBY_ROOM_SETTINGS["public_board_previews_enabled"] = (
             public_board_previews_enabled
         )
+    if isinstance(settings.get("discord_voice"), dict):
+        try:
+            config = DiscordVoiceSettings.model_validate(settings["discord_voice"])
+            LOBBY_ROOM_SETTINGS["discord_voice"] = _normalized_discord_voice_settings(config)
+        except ValueError:
+            LOGGER.warning("Ignoring invalid persisted Discord voice settings")
     main_room_names = settings.get("main_room_names")
     if isinstance(main_room_names, dict):
         try:
@@ -8178,6 +8229,7 @@ def list_rooms(viewer_game_id: str = "", client_id: str = ""):
             "public_board_previews_enabled"
         ],
         "site_people": build_site_people(),
+        "discord_voice_enabled": LOBBY_ROOM_SETTINGS["discord_voice"]["mode"] == "count",
         "public_chat_messages": _chat_messages_for_lobby(),
         "gathering_event": _gathering_event_public_payload(client_id),
     }
@@ -8276,6 +8328,7 @@ def _lobby_admin_payload() -> Dict[str, Any]:
         "public_board_previews_enabled": LOBBY_ROOM_SETTINGS[
             "public_board_previews_enabled"
         ],
+        "discord_voice": {**LOBBY_ROOM_SETTINGS["discord_voice"], "bot_configured": DISCORD_VOICE.configured},
         "private_room_ads": copy.deepcopy(PRIVATE_ROOM_AD_SETTINGS),
         "public_room_ads": copy.deepcopy(PUBLIC_ROOM_AD_SETTINGS),
         "main_room_max": len(LOBBY_MAIN_ROOM_IDS),
@@ -8355,6 +8408,11 @@ async def update_lobby_admin_settings(req: LobbySettingsUpdateRequest):
         raise HTTPException(status_code=401, detail="管理用パスワードが違います")
 
     previous_settings = _lobby_management_settings()
+    try:
+        next_discord_voice = (_normalized_discord_voice_settings(req.discord_voice)
+                              if req.discord_voice is not None else None)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     next_public_ads = _normalize_public_room_ads({
         game_id: item.model_dump() for game_id, item in req.public_room_ads.items()
     }) if req.public_room_ads is not None else copy.deepcopy(PUBLIC_ROOM_AD_SETTINGS)
@@ -8381,6 +8439,8 @@ async def update_lobby_admin_settings(req: LobbySettingsUpdateRequest):
     LOBBY_ROOM_SETTINGS["public_board_previews_enabled"] = (
         req.public_board_previews_enabled
     )
+    if next_discord_voice is not None:
+        LOBBY_ROOM_SETTINGS["discord_voice"] = next_discord_voice
     if next_main_room_names is not None:
         _apply_main_room_names(next_main_room_names)
     PRIVATE_ROOM_AD_SETTINGS.clear()
@@ -8397,6 +8457,7 @@ async def update_lobby_admin_settings(req: LobbySettingsUpdateRequest):
             status_code=500,
             detail="トップページ設定を永続保存できませんでした",
         )
+    await _apply_discord_voice_display()
     await manager.broadcast_update("lobby")
     for game_id in (*MAIN_ROOM_NAMES, *PRIVATE_ROOM_NAMES):
         await manager.broadcast_update(game_id)
