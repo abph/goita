@@ -1481,10 +1481,26 @@
         line-height: 1.45;
     }
     .lobby-discord-card .lobby-discord-voice-count:not([hidden]) {
-        display: block;
-        margin-top: 3px;
-        color: #3e426d;
-        font-weight: 700;
+        display: inline-flex;
+        align-items: baseline;
+        gap: 6px;
+        margin: 1px 0 4px;
+        padding: 3px 7px;
+        border-radius: 6px;
+        background: #eaf2ff;
+        color: #253c65;
+        font-size: 12px;
+    }
+    .lobby-discord-voice-count::before {
+        content: "";
+        flex: 0 0 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #416cc3;
+    }
+    .lobby-discord-voice-count strong {
+        font-weight: 800;
+        white-space: nowrap;
     }
     .lobby-discord-card button {
         flex: 0 0 auto;
@@ -5912,8 +5928,8 @@
       <section class="lobby-discord-card" aria-labelledby="lobbyDiscordTitle">
         <div class="lobby-discord-card-copy">
           <h2 id="lobbyDiscordTitle">Discordで対局相手を探す</h2>
+          <p id="lobbyDiscordVoiceCount" class="lobby-discord-voice-count" data-i18n-ignore hidden><span></span></p>
           <p>初心者歓迎。対局募集、質問、感想・改善要望などに利用できます。</p>
-          <p id="lobbyDiscordVoiceCount" class="lobby-discord-voice-count" data-i18n-ignore hidden></p>
         </div>
         <button type="button" onclick="openDiscordCommunity()">Discordを見る</button>
       </section>
@@ -12087,8 +12103,16 @@ function renderLobbyDiscordVoice() {
     const line = document.getElementById("lobbyDiscordVoiceCount");
     if (!line) return;
     line.hidden = !lobbyDiscordVoiceEnabled || !Number.isInteger(lobbyDiscordVoiceCount) || lobbyDiscordVoiceCount <= 0;
-    line.textContent = line.hidden ? "" : uiText("いま、Discordのボイスチャットに{count}人います。")
-        .replace("{count}", String(lobbyDiscordVoiceCount));
+    const label = line.firstElementChild;
+    if (line.hidden) {
+        label.textContent = "";
+        return;
+    }
+    const [before, after = ""] = uiText("いま、Discordのボイスチャットに{count}人います。").split("{count}");
+    const personSuffix = after.match(/^ *人/)?.[0] || "";
+    const count = document.createElement("strong");
+    count.textContent = `${lobbyDiscordVoiceCount}${personSuffix}`;
+    label.replaceChildren(before, count, after.slice(personSuffix.length));
 }
 
 async function refreshLobbyDiscordVoice() {
