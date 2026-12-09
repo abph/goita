@@ -446,6 +446,18 @@
           </div>
           <p class="muted">オンにすると、公開部屋カードの背景に現在の盤面を表示します。</p>
 
+          <h3 class="subheading">トップページのDiscord案内</h3>
+          <div class="field">
+            <label for="discordVoiceMode">表示方法</label>
+            <select id="discordVoiceMode"><option value="normal">通常版</option><option value="count">人数表示版</option></select>
+          </div>
+          <div class="field">
+            <label for="discordVoiceChannelIds">集計するボイスチャンネルID</label>
+            <textarea id="discordVoiceChannelIds" rows="3" maxlength="480" aria-describedby="discordVoiceHelp"></textarea>
+            <small id="discordVoiceHelp" class="muted">公開案内に使うチャンネルのIDを1行に1つ入力してください（最大20件）。</small>
+            <small id="discordVoiceBotStatus" class="muted"></small>
+          </div>
+
           <h3 class="subheading">公開部屋の名前</h3>
           <p class="muted">各ルーム名は12文字以内で入力してください。</p>
           <div id="publicRoomNames" class="public-room-name-grid"></div>
@@ -2036,6 +2048,12 @@
       document.getElementById("privateRoomCount").value = data.private_room_count ?? 4;
       document.getElementById("privateRoomCount").max = data.private_room_max ?? 5;
       document.getElementById("publicBoardPreviewsEnabled").checked = data.public_board_previews_enabled === true;
+      const discordVoice = data.discord_voice || {};
+      document.getElementById("discordVoiceMode").value = discordVoice.mode === "count" ? "count" : "normal";
+      document.getElementById("discordVoiceChannelIds").value = (discordVoice.channel_ids || []).join("\n");
+      document.getElementById("discordVoiceBotStatus").textContent = discordVoice.bot_configured
+        ? "Discord Botの接続設定が入力されています。"
+        : "人数の取得にはRender側でDiscord Botの接続設定が必要です。";
       publicRooms = Array.isArray(data.main_rooms) ? data.main_rooms : [];
       publicRoomAds = Object.fromEntries(publicRooms.map(room => [room.game_id, normalizedPublicAd(data.public_room_ads?.[room.game_id])]));
       const publicSelect = document.getElementById("publicAdRoomSelect");
@@ -2915,6 +2933,10 @@
         main_room_count: Number(document.getElementById("mainRoomCount").value),
         private_room_count: Number(document.getElementById("privateRoomCount").value),
         public_board_previews_enabled: document.getElementById("publicBoardPreviewsEnabled").checked,
+        discord_voice: {
+          mode: document.getElementById("discordVoiceMode").value,
+          channel_ids: document.getElementById("discordVoiceChannelIds").value.split(/[\s,]+/).filter(Boolean),
+        },
         main_room_names: mainRoomNames,
         private_room_ads: privateRoomAds,
         public_room_ads: publicRoomAds,

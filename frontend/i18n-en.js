@@ -467,6 +467,7 @@
     "Discordサーバーに参加する": "Join the Discord Server",
     "Discordで対局相手を探す": "Find Players on Discord",
     "初心者歓迎。対局募集、質問、感想・改善要望などに利用できます。": "Beginners welcome. Find matches, ask questions, and share feedback or suggestions.",
+    "いま、Discordのボイスチャットに{count}人います。": "In Discord voice chat now: {count}",
     "Discordに参加する": "Join Discord",
     "サイト情報": "Site Information",
     "表示言語": "Language",
