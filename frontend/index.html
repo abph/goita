@@ -12336,7 +12336,7 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210showcase");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211turn");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
@@ -17991,7 +17991,7 @@ function buildGatheringLobbyTableSnapshots(event) {
       ai_seats: table.ai_seats || [],
       total_team_score: table.total_team_score || {AC: 0, BD: 0},
       round_count: table.round_count || 1,
-      last_public_action: null,
+      last_public_action: table.last_public_action,
     });
   });
 }

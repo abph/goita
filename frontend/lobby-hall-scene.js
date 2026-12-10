@@ -268,7 +268,23 @@ export class HallScene {
       seats.set(seat, { cushion, player, robot, turn, nameplate });
       this.obstacles.push([x + dx, z + dz, 0.43, 0.43]);
     }
-    this.tables.set(id, { board, seats, sign, score, tiles, pieces: new Map(), round: null });
+    const turnMarker = this.sign([x, 1.77, z], [0.26, 0.26], true, [96, 96]);
+    const marker = turnMarker.canvas.getContext("2d");
+    marker.beginPath();
+    marker.moveTo(8, 20);
+    marker.lineTo(88, 20);
+    marker.lineTo(48, 80);
+    marker.closePath();
+    marker.fillStyle = "#ffd958";
+    marker.strokeStyle = "#213839";
+    marker.lineWidth = 8;
+    marker.fill();
+    marker.stroke();
+    turnMarker.mesh.material.transparent = true;
+    turnMarker.mesh.material.depthWrite = false;
+    turnMarker.texture.needsUpdate = true;
+    const pass = this.sign([x, 1.72, z], [0.70, 0.20], true);
+    this.tables.set(id, { board, seats, sign, score, turnMarker, pass, tiles, pieces: new Map(), round: null });
   }
 
   tileFace(label, current) {
@@ -302,6 +318,26 @@ export class HallScene {
       const snapshot = byId.get(id);
       const round = snapshot?.isStarted ? snapshot.round : null;
       const pieces = round === null ? [] : snapshot.pieces;
+      const action = snapshot?.lastPublicAction;
+      if (round !== table.round) {
+        clearTimeout(table.pass.timer);
+        table.passSeat = null;
+        table.passAt = null;
+      }
+      if (round !== null && !snapshot.finished && action?.type === "pass"
+          && action.atMs !== table.passAt && table.seats.has(action.player)) {
+        table.passAt = action.atMs;
+        const remaining = 3500 - Math.max(0, Date.now() - action.atMs);
+        if (remaining > 0) {
+          clearTimeout(table.pass.timer);
+          table.passSeat = action.player;
+          this.paintSign(table.pass, this.panelData.passLabel, [], "", true);
+          table.pass.timer = setTimeout(() => {
+            table.passSeat = null;
+            this.scheduleFrame();
+          }, remaining);
+        }
+      }
       const key = JSON.stringify([round, snapshot?.turn, snapshot?.finished, snapshot?.scores, pieces]);
       if (key === table.boardKey) continue;
       const hadBoard = table.boardKey !== undefined;
@@ -345,6 +381,8 @@ export class HallScene {
       for (const [seat, chair] of table.seats) {
         chair.turn.visible = round !== null && !snapshot.finished && snapshot.turn === seat;
       }
+      table.turnSeat = round !== null && !snapshot.finished ? snapshot.turn : null;
+      if (snapshot?.finished) table.passSeat = null;
       table.round = round;
       table.score.mesh.visible = round !== null;
       if (table.score.mesh.visible) {
@@ -867,6 +905,15 @@ export class HallScene {
         const isOwnSeat = entry === table && seat === this.sitting.seat;
         chair.nameplate.mesh.visible = Boolean(chair.nameplate.key) && !isOwnSeat;
         if (chair.chatBubble) chair.chatBubble.mesh.visible = chair.chatBubble.active && chair.player.visible && !isOwnSeat;
+      }
+      for (const [badge, seat, height] of [[entry.turnMarker, entry.turnSeat, 1.79], [entry.pass, entry.passSeat, 1.74]]) {
+        const chair = entry.seats.get(seat);
+        badge.mesh.visible = Boolean(chair) && !(entry === table && seat === this.sitting.seat);
+        if (badge.mesh.visible) {
+          const {x, z} = chair.turn.parent.position;
+          const top = chair.chatBubble?.mesh.visible ? height + 0.48 : height;
+          badge.mesh.position.set(x, top, z);
+        }
       }
     }
     if (table) {

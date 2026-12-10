@@ -3965,6 +3965,7 @@ def _state_public_view(
         "face_down_pieces": face_down_pieces_view,
         "scores": scores,
         "board_public": board_view,
+        "last_public_action": game_obj.get("last_public_action") if is_started else None,
         "board_attack_numbers": board_attack_numbers(game_obj.get("kifu_moves", []) if is_started else []),
         "ai_board_explanations": _visible_ai_board_explanations(
             game_obj,
@@ -6499,6 +6500,7 @@ def _gathering_table_snapshot(table_id: str) -> Optional[Dict[str, Any]]:
         "attacker": getattr((game or {}).get("state"), "attacker", "") or "",
         "round_count": int((game or {}).get("round_count", 1)),
         "board_public": safe_board,
+        "last_public_action": (game or {}).get("last_public_action"),
         "countdown_remaining": max(
             0,
             int(float((meta or {}).get("countdown_until", 0)) - time.monotonic() + 0.999),

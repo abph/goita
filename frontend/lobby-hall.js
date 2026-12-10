@@ -205,6 +205,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     renderer.setRooms(rooms.map(room => ({ ...room, title: t(room.name) })), {
       label: Object.fromEntries(WALLS.map(([kind, text]) => [kind, t(text)])),
       localName: data.localName,
+      passLabel: t("パス"),
       players: data.peopleRows,
       noPlayers: t("現在、このサイトにいる人はいません。"),
       nextPage: t("Eで次のページ"),
@@ -471,7 +472,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       renderPanel();
       void refreshKifu();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210showcase");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261211turn");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),
