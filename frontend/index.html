@@ -11877,9 +11877,10 @@ function gatheringLobbyRooms(event) {
         const table = tableMap.get(tableId) || {};
         const playerNames = table.player_names || {};
         const aiSeats = new Set(Array.isArray(table.ai_seats) ? table.ai_seats : []);
+        const humans = new Set(table.human_seats || []);
         const seats = Object.fromEntries(["A", "B", "C", "D"].map(seat => [
             seat,
-            String(playerNames[seat] || "").trim() || (aiSeats.has(seat) ? "AI" : "Empty"),
+            humans.has(seat) ? (String(playerNames[seat] || "").trim() || "人間") : aiSeats.has(seat) ? "AI" : "Empty",
         ]));
         return {
             game_id: tableId,
@@ -11888,7 +11889,7 @@ function gatheringLobbyRooms(event) {
             is_private: false,
             requires_password: false,
             seats,
-            avatar_names: Object.fromEntries(Object.entries(playerNames).filter(([seat, name]) => name && !aiSeats.has(seat))),
+            avatar_names: Object.fromEntries([...humans].map(seat => [seat, playerNames[seat] || ""])),
             is_started: !!table.is_started,
             total_team_score: table.total_team_score || {AC: 0, BD: 0},
             gathering_table_status: table.status || "idle",
@@ -12214,6 +12215,7 @@ document.addEventListener("visibilitychange", refreshLobbyDiscordVoice);
 let lobbyHall = null;
 let lobbyHallRooms = [];
 let lobbyHallLastRefresh = 0;
+let lobbyHallGatheringBoards = [];
 const lobbyHallGameControls = new Map();
 
 function mountLobbyHallGame(roomId) {
@@ -12311,18 +12313,29 @@ function lobbyHallKifuSnapshot(payload) {
 }
 
 function syncLobbyHall() {
+    const eventActive = latestGatheringEvent?.enabled === true;
+    const boards = eventActive
+        ? (lobbyHallPlayRoom && lobbyHallGatheringBoards.length
+            ? lobbyHallGatheringBoards : buildGatheringLobbyTableSnapshots(latestGatheringEvent))
+        : lobbyPublicPixelSnapshots;
+    const liveRooms = lobbyHallPlayRoom ? new Map(boards.map(board => [board.roomId, board])) : null;
     lobbyHall?.update({
-        rooms: lobbyHallRooms,
+        rooms: lobbyHallRooms.map(room => {
+            const board = liveRooms?.get(room.id);
+            if (!board?.humanSeats) return room;
+            const seats = Object.fromEntries(["A", "B", "C", "D"].map(seat => [
+                seat, board.humanSeats.includes(seat) ? "human" : board.aiSeats.includes(seat) ? "ai" : "empty",
+            ]));
+            return {...room, seats, names: board.names, avatarNames: board.names, started: board.isStarted};
+        }),
         localName: personalSettings.playerName || "",
-        eventActive: latestGatheringEvent?.enabled === true,
+        eventActive,
         people: lobbySitePeople,
         peopleRows: lobbySitePeople.map(person => [
             person.name_is_default ? uiText(person.name || "ゲスト") : String(person.name || "ゲスト"),
             formatLobbyPersonLocation(person),
         ]),
-        boards: latestGatheringEvent?.enabled
-            ? buildGatheringLobbyTableSnapshots(latestGatheringEvent)
-            : lobbyPublicPixelSnapshots,
+        boards,
     });
 }
 
@@ -12336,7 +12349,7 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211turn");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211live");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
@@ -12349,7 +12362,7 @@ async function openLobbyHall(button) {
                             else await joinMainRoom(room.id, room.name, {keepHall});
                             if (!seat) return true;
                             if (document.getElementById("gameView").style.display !== "none" && gid === room.id) {
-                                await selectSeat(seat);
+                                await selectSeat(seat, {emptyOnly: true});
                                 if (gid === room.id && mySeat === seat && lobbyHallPlayRoom === gid) return true;
                             }
                         } catch (error) {
@@ -14836,7 +14849,7 @@ async function selectSpectator() {
     await leaveSeat(mySeat);
 }
 
-async function selectSeat(next) {
+async function selectSeat(next, {emptyOnly = false} = {}) {
     if (isPersonalScoreRoom()) return;
     if (next === mySeat) return;
     cancelImmediateAction();
@@ -14848,7 +14861,7 @@ async function selectSeat(next) {
     setAutoPlayEnabled(false);
 
     if (next !== WATCH) {
-        const claimed = await claimSeat(next);
+        const claimed = await claimSeat(next, emptyOnly);
         if (!claimed) {
             await refresh();
             return;
@@ -17956,6 +17969,8 @@ function buildMeetingPublicTableSnapshot(table) {
     pieces,
     names,
     physToSeat,
+    humanSeats: Array.isArray(table.human_seats) ? table.human_seats : null,
+    aiSeats: Array.isArray(table.ai_seats) ? table.ai_seats : [],
     turn: table.turn,
     isStarted: !!table.is_started,
     finished: !!table.finished,
@@ -18038,8 +18053,11 @@ function renderLobbyPublicPixelBoards() {
 }
 
 async function refreshLobbyPublicPixelBoards(force = false) {
-  if(currentWsGid !== "lobby") return;
-  if(latestGatheringEvent?.enabled) {
+  const hallSeated = Boolean(lobbyHallPlayRoom);
+  if(currentWsGid !== "lobby" && !hallSeated) return;
+  const gathering = latestGatheringEvent?.enabled === true;
+  if(gathering && !hallSeated) {
+    lobbyHallGatheringBoards = [];
     renderLobbyPublicPixelBoards();
     return;
   }
@@ -18061,10 +18079,15 @@ async function refreshLobbyPublicPixelBoards(force = false) {
   lobbyPublicPixelRefreshInFlight = true;
   try {
     const query = new URLSearchParams({exclude: MEETING_ROOM_GID});
+    if(gathering) query.set("gathering", "true");
     const response = await fetch(`${API}/games/public-tables?${query.toString()}`);
     if(!response.ok) return;
     const data = await response.json();
-    lobbyPublicPixelSnapshots = (data.tables || []).map(buildMeetingPublicTableSnapshot);
+    const snapshots = (data.tables || []).map(table => buildMeetingPublicTableSnapshot({
+      ...table, room_name: table.room_name || table.name,
+    }));
+    if(gathering) lobbyHallGatheringBoards = snapshots;
+    else lobbyPublicPixelSnapshots = snapshots;
     lobbyPublicPixelLastRefreshAt = Date.now();
     renderLobbyPublicPixelBoards();
     syncLobbyHall();
@@ -18072,7 +18095,7 @@ async function refreshLobbyPublicPixelBoards(force = false) {
     console.warn("Lobby public-room boards could not be refreshed.", error);
   } finally {
     lobbyPublicPixelRefreshInFlight = false;
-    if(lobbyPublicPixelRefreshQueued && currentWsGid === "lobby") {
+    if(lobbyPublicPixelRefreshQueued) {
       lobbyPublicPixelRefreshQueued = false;
       void refreshLobbyPublicPixelBoards(true);
     }
@@ -18133,9 +18156,11 @@ function renderBoardPixel(state) {
   window.goitaBoardPixel.render({...buildBoard3DSnapshot(state), scoreStamp: liveCenterStamp});
 }
 
-async function claimSeat(seat){
+async function claimSeat(seat, emptyOnly = false){
   try{
-    const res = await fetch(`${API}/games/${gid}/claim?seat=${encodeURIComponent(seat)}&client_id=${encodeURIComponent(clientId)}`, {method:"POST"});
+    const query = new URLSearchParams({seat, client_id: clientId});
+    if (emptyOnly) query.set("empty_only", "true");
+    const res = await fetch(`${API}/games/${gid}/claim?${query}`, {method:"POST"});
     if(res.ok) return true;
     const error = await res.json().catch(() => ({}));
     if(res.status === 409){

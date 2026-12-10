@@ -93,7 +93,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
         const name = state === "empty" ? t("空席") : state === "ai" ? "AI" : room.names[seat];
         const item = button(`${seat} · ${name}`, () => join(room.id, seat), "hall-control hall-seat");
         item.dataset.hallFocus = "seat-" + seat;
-        item.disabled = !renderer || started || state !== "empty";
+        item.disabled = !renderer || state !== "empty";
         seats.append(item);
       }
       const observe = button(t("観戦する"), () => join(room.id), "hall-control primary");
@@ -281,7 +281,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     const room = data.rooms.find(item => item.id === target.id);
     if (!room) return null;
     const title = t(room.name);
-    if (target.kind === "table" || room.started) {
+    if (target.kind === "table") {
       return { hint: `${t("Eで観戦")} · ${title}`, run: () => join(room.id) };
     }
     if (room.seats[target.seat] === "empty") {
@@ -327,7 +327,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   async function join(roomId, seat = "") {
     const room = data.rooms.find(item => item.id === roomId);
     if (!dialog.open || joining || playingRoom || !room) return;
-    if (seat && (!renderer || room.started || room.seats[seat] !== "empty")) {
+    if (seat && (!renderer || room.seats[seat] !== "empty")) {
       renderPanel();
       return;
     }
@@ -487,7 +487,9 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
         if (!data.eventActive) void refreshBoards();
         boardTimer = setInterval(() => {
           // Gathering tables already arrive via the lobby's live updates.
-          if (!playingRoom && !document.hidden && !data.eventActive && data.rooms.some(room => room.started)) void refreshBoards();
+          if (!document.hidden && (playingRoom || (!data.eventActive && data.rooms.some(room => room.started)))) {
+            void refreshBoards();
+          }
         }, 2500);
         void refreshAd();
         adTimer = setInterval(refreshAd, 60000);

@@ -8294,6 +8294,7 @@ def _meeting_room_public_table_snapshot(game_id: str, game: Dict[str, Any]) -> D
             for seat in ALL_SEATS
         },
         "ai_seats": sorted(_ai_seat_set(game)),
+        "human_seats": sorted(_human_seat_set(game)),
         "total_team_score": dict(game.get("total_team_score", {"AC": 0, "BD": 0})),
         "round_count": int(game.get("round_count", 1)),
         "last_public_action": copy.deepcopy(game.get("last_public_action")),
@@ -8301,7 +8302,13 @@ def _meeting_room_public_table_snapshot(game_id: str, game: Dict[str, Any]) -> D
 
 
 @app.get("/games/public-tables")
-def list_public_tables(exclude: str = MEETING_ROOM_GID):
+def list_public_tables(exclude: str = MEETING_ROOM_GID, gathering: bool = False):
+    if gathering:
+        return {"tables": [
+            dict(table, game_id=table_id)
+            for table_id in GATHERING_TABLE_IDS if table_id != exclude
+            if (table := _gathering_table_snapshot(table_id)) is not None
+        ] if GATHERING_EVENT_SETTINGS["enabled"] else []}
     setup_main_rooms()
     return {
         "tables": [
@@ -11064,7 +11071,7 @@ async def vacate_private_room_seat(
 
 
 @app.post("/games/{game_id}/claim")
-async def claim_seat(game_id: str, seat: str, client_id: str = ""):
+async def claim_seat(game_id: str, seat: str, client_id: str = "", empty_only: bool = False):
     if GAMES.get(game_id, {}).get("vrc_solo_room"):
         return await VRC_WEB.join(game_id, seat, client_id)
     if _is_main_game_id(game_id):
@@ -11075,6 +11082,8 @@ async def claim_seat(game_id: str, seat: str, client_id: str = ""):
     if not client_id:
         raise HTTPException(status_code=400, detail="client_id is required")
     game = GAMES[game_id]
+    if empty_only and seat in _ai_seat_set(game):
+        raise HTTPException(status_code=409, detail=f"{seat}席は使用中です。")
     if _is_gathering_channel(game_id) and GATHERING_EVENT_SETTINGS["enabled"]:
         human_seats = game.get("human_seats", {})
         if isinstance(human_seats, dict) and human_seats.get(seat) == client_id:
@@ -11118,9 +11127,8 @@ async def claim_seat(game_id: str, seat: str, client_id: str = ""):
         if current_owner and current_owner != client_id:
             raise HTTPException(status_code=409, detail=f"{seat}席は使用中です。")
         ai_seats = _ai_seat_set(game)
-        if game.get("is_started") and seat not in ai_seats:
+        if game.get("is_started") and seat not in ai_seats and not empty_only:
             raise HTTPException(status_code=409, detail=f"対局中の{seat}席には参加できません。")
-
         old_table_released_seats: List[str] = []
         if before_start and assigned_table_id != game_id:
             old_table_released_seats = _gathering_release_ready_reservation(
