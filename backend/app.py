@@ -11604,8 +11604,8 @@ async def _post_room_chat_message(game_id: str, req: ChatRequest, request: Reque
         await _broadcast_everyone_chat_update()
     else:
         await manager.broadcast_update(game_id)
-    if seat in ALL_SEATS and not stamp_id and _hall_chat_table(game_id, game):
-        payload = {"type": "hall_chat", "room_id": game_id, "seat": seat, "message": message}
+    if seat in ALL_SEATS and _hall_chat_table(game_id, game):
+        payload = {"type": "hall_chat", "room_id": game_id, "seat": seat, "message": stamp_label or message}
         await asyncio.gather(*(manager._broadcast_payload(channel, payload)
                                for channel in (*HALL_CHAT_TABLES, "lobby")))
     return {
