@@ -11490,13 +11490,19 @@ def _remember_chat_board_stamp(
     return event
 
 
+HALL_CHAT_TABLES = (MAIN_GIDS - {MEETING_ROOM_GID}) | frozenset(GATHERING_TABLE_IDS)
+
+
+def _hall_chat_table(game_id, game):
+    return (game_id in HALL_CHAT_TABLES and not game.get("password")
+            and not game.get("hidden_from_lobby") and not game.get("trace_mode"))
+
+
 @app.post("/games/{game_id}/hall_chat")
 async def post_hall_chat(game_id: str, req: HallChatRequest, request: Request):
     require_member_origin(request)
     game = GAMES.get(game_id)
-    hall_tables = (MAIN_GIDS - {MEETING_ROOM_GID}) | frozenset(GATHERING_TABLE_IDS)
-    if (game_id not in hall_tables or not game or game.get("password")
-            or game.get("hidden_from_lobby") or game.get("trace_mode")):
+    if not game or not _hall_chat_table(game_id, game):
         raise HTTPException(404, "会場の対局卓が見つかりません。")
     seat = _validate_seat(req.seat, name="seat")
     _require_human_seat_owner(game, seat, req.client_id)
@@ -11510,13 +11516,17 @@ async def post_hall_chat(game_id: str, req: HallChatRequest, request: Request):
     if now - last_sent.get(seat, float("-inf")) < 1:
         raise HTTPException(429, "少し待ってから送信してください。")
     last_sent[seat] = now
-    payload = {"type": "hall_chat", "room_id": game_id, "seat": seat, "message": message}
-    await asyncio.gather(*(manager._broadcast_payload(channel, payload) for channel in (*hall_tables, "lobby")))
-    return {"ok": True}
+    return await _post_room_chat_message(
+        game_id, ChatRequest(seat=seat, client_id=req.client_id, message=message), request, hall=True,
+    )
 
 
 @app.post("/games/{game_id}/chat")
 async def post_chat_message(game_id: str, req: ChatRequest, request: Request = None):
+    return await _post_room_chat_message(game_id, req, request)
+
+
+async def _post_room_chat_message(game_id: str, req: ChatRequest, request: Request, *, hall=False):
     if _is_main_game_id(game_id):
         _ensure_main_game(game_id)
     game = GAMES.get(game_id)
@@ -11540,7 +11550,7 @@ async def post_chat_message(game_id: str, req: ChatRequest, request: Request = N
     message = _sanitize_chat_message(req.message)
     if stamp_id:
         message = _stamp_chat_message(message, stamp_label)
-    mention_scope = _chat_mention_scope(message)
+    mention_scope = "" if hall else _chat_mention_scope(message)
     is_public_chat = _is_main_game_id(game_id)
     chat_messages: List[Dict[str, Any]] = game.setdefault("chat_messages", [])
     if not message:
@@ -11594,6 +11604,10 @@ async def post_chat_message(game_id: str, req: ChatRequest, request: Request = N
         await _broadcast_everyone_chat_update()
     else:
         await manager.broadcast_update(game_id)
+    if seat in ALL_SEATS and not stamp_id and _hall_chat_table(game_id, game):
+        payload = {"type": "hall_chat", "room_id": game_id, "seat": seat, "message": message}
+        await asyncio.gather(*(manager._broadcast_payload(channel, payload)
+                               for channel in (*HALL_CHAT_TABLES, "lobby")))
     return {
         "ok": True,
         "chat_messages": _chat_messages_for_game(game_id, game),
