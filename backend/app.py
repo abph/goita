@@ -3094,6 +3094,7 @@ def _format_ai_attack_candidates(agent: Any) -> str:
         or snapshot.get("block_alternatives")
         or (snapshot.get("chosen") or {}).get("block")
         or snapshot.get("late_receive_comparison")
+        or snapshot.get("ally_royal_continuation")
         or snapshot.get("enemy_reach_counterattack")
         or snapshot.get("opening_shared_pair")
         or snapshot.get("lance_reserve")

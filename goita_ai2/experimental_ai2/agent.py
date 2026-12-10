@@ -39,13 +39,14 @@ from goita_ai2.experimental_ai2.public_receive_proof import PublicReceiveProofMi
 from goita_ai2.experimental_ai2.guaranteed_receive_comparison import GuaranteedReceiveComparisonMixin
 from goita_ai2.experimental_ai2.attack_and_block_plan import AttackAndBlockPlanMixin
 from goita_ai2.experimental_ai2.opening_receive_plans import OpeningReceivePlansMixin
+from goita_ai2.experimental_ai2.ally_royal_continuation import AllyRoyalContinuationMixin
 
 
 Action = Tuple[str, Optional[str], Optional[str]]
 MODEL_PATH = Path(__file__).resolve().parent / "data" / "neural_policy.json"
 
 
-class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, OpeningReceivePlansMixin, AttackAndBlockPlanMixin, LivePlanReviewMixin, MiddleSignalInferenceMixin, OpeningPairReceiveMixin, LateReceiveMixin, ShiSupportChangeMixin, FinalShiContinuationMixin, PublicResponseInferenceMixin, UpsideSearchMixin,
+class RuleBasedAgent(AllyRoyalContinuationMixin, GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, OpeningReceivePlansMixin, AttackAndBlockPlanMixin, LivePlanReviewMixin, MiddleSignalInferenceMixin, OpeningPairReceiveMixin, LateReceiveMixin, ShiSupportChangeMixin, FinalShiContinuationMixin, PublicResponseInferenceMixin, UpsideSearchMixin,
                      PlannedBlockReserveMixin, BeliefEndgameMixin, FirstShiApprovalMixin,
                      ShiBlockReserveMixin, LanceReserveMixin, KyoshaContinuationMixin,
                      ShiOpeningPurposeMixin, CurrentRuleBasedAgent):
@@ -677,6 +678,30 @@ class RuleBasedAgent(GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, 
                 self.last_attack_candidate_snapshot["enemy_reach_pass_risk"] = {
                     **pass_risk, "selected_receive": rule_action[1],
                 }
+
+        if rule_reason == "time_search" and rule_authority == "ordinary":
+            ally_royal_review = self._ally_royal_continuation_review(state, player, actions, rule_action)
+            if ally_royal_review and ally_royal_review["applied"]:
+                rule_action = ("pass", None, None)
+                live_tracker = self._track[id(state)]
+                search = live_tracker.get("last_time_limited_search")
+                if tracker_before is not None:
+                    live_tracker.clear()
+                    live_tracker.update(tracker_before)
+                if search:
+                    live_tracker["last_time_limited_search"] = {
+                        **search, "final_response_action": rule_action,
+                        "override_accepted": False, "selection_stage": "ally_royal_continuation",
+                    }
+                self._commit_neural_tiebreak_action(state, player, rule_action)
+                rule_reason = "score_fallback"
+                rule_detail = "pass_ally_royal_keep_attack"
+                rule_authority = "strong"
+                self._set_decision_reason(rule_reason)
+                self._set_score_fallback_detail(rule_detail)
+                self.last_rule_search_authority = rule_authority
+            if ally_royal_review:
+                self.last_attack_candidate_snapshot["ally_royal_continuation"] = ally_royal_review
 
         current_comparison = self._current_ai_tiebreak_candidates(
             actions,

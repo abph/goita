@@ -7768,6 +7768,7 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
         enemy_later_receive_king: "敵の2枚目以降の攻めを王・玉で受ける",
         receive_prevent_enemy_immediate_finish: "パスすると敵の上がりが確定するため受ける",
         receive_prevent_enemy_finish_without_ally_cover: "相方が止められずに敵が上がるおそれが高いため受ける",
+        pass_ally_royal_keep_attack: "相方の攻めを続ける方が上がりやすいと見て、王・玉を残してパス",
         receive_stop_enemy_reach_keep_own_finish: "敵のリーチを止め、自分の上がり筋を残すため受ける",
         attack_after_stopping_enemy_reach: "敵のリーチを止めた後、王・玉を残して上がりを狙う",
         receive_win_after: "受けた後にそのまま上がれる",
@@ -7824,6 +7825,7 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
         enemy_later_receive_king: "用王或玉接下对手第二次以后的进攻",
         receive_prevent_enemy_immediate_finish: "如果跳过，对手将确定获胜，因此接牌",
         receive_prevent_enemy_finish_without_ally_cover: "搭档很可能无法接牌，让对手直接获胜，因此接牌",
+        pass_ally_royal_keep_attack: "判断让搭档继续进攻更容易获胜，因此保留王或玉并选择跳过",
         receive_stop_enemy_reach_keep_own_finish: "接牌阻止对手获胜，同时保留自己的获胜路线",
         attack_after_stopping_enemy_reach: "阻止对手获胜后进攻，保留王或玉以争取获胜",
         receive_win_after: "接牌后可以直接获胜",
@@ -7853,6 +7855,7 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
     en: {
         receive_prevent_enemy_immediate_finish: "Receive because passing gives the opponent a guaranteed finish",
         receive_prevent_enemy_finish_without_ally_cover: "Receive because the ally is unlikely to stop the opponent from going out",
+        pass_ally_royal_keep_attack: "Pass and keep the royal because the ally has a better route to go out",
         receive_stop_enemy_reach_keep_own_finish: "Receive to stop the opponent and keep a route to going out",
         attack_after_stopping_enemy_reach: "Attack after stopping the opponent, keeping a King for the finish",
         attack_tatewari: "An attack intended to force the opponent to receive with a King",
@@ -8310,6 +8313,23 @@ function localizeGameLogAttackCandidates(payload, language, candidateKind = "att
         if(language === "en") return `Receive with ${receive}: public information proves a finish worth at least ${score} points. Even with eight cards, an unreceivable first attack leads into the existing six-card proof. No hidden opponent pieces or sampled win rates are used.`;
         if(language === "zh") return `用${receive}接牌：仅凭公开信息证明至少${score}分的必胜路线。即使有八张手牌，也通过无人能接的首攻衔接到现有六张手牌的验证，不使用对手隐藏牌或抽样胜率。`;
         return `${receive}で受けた後、公開情報だけで最低${score}点の確定上がりを確認。8枚持ちでも、誰にも受けられない最初の攻めから既存の6枚以下の確定判定につなげる。他人の非公開手駒や標本の勝率は使っていません。`;
+    }
+    if(snapshot?.ally_royal_continuation) {
+        const review = snapshot.ally_royal_continuation;
+        const pass = Math.round(100 * Number(review.ally_finish_route_mass));
+        const receive = Math.round(100 * Number(review.own_finish_route_mass));
+        const route = (review.ally_attack_sequences?.[0]?.attacks || [])
+            .map(piece => gameLogCandidatePieceLabel(piece, language)).join(" → ");
+        if(language === "en") {
+            const choice = review.applied ? "Pass and keep the royal." : "Keep the original decision.";
+            return `${choice} Weighted sample support for a route to go out: ally after a pass ${pass}%, own attack after receiving ${receive}%.${route ? ` Ally continuation: ${route}.` : ""}`;
+        }
+        if(language === "zh") {
+            const choice = review.applied ? "跳过并保留王或玉。" : "保留原判断。";
+            return `${choice}支持获胜路线的手牌样本权重：跳过后搭档${pass}%，接牌后自己${receive}%。${route ? `搭档后续进攻：${route}。` : ""}`;
+        }
+        const choice = review.applied ? "王・玉を残してパス。" : "元の受け判断を維持。";
+        return `${choice}上がり筋を支持する仮の手駒の重みは、パスして相方に任せる場合が${pass}%、受けて自分で攻める場合が${receive}%。${route ? `相方の続きの候補は${route}。` : ""}`;
     }
     if(snapshot?.late_receive_comparison) {
         const review = snapshot.late_receive_comparison;
