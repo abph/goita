@@ -255,7 +255,10 @@
     }
   }
 
-  byId("openPublicKifuList").addEventListener("click", () => openList());
+  byId("openPublicKifuList").addEventListener("click", () => {
+    closeKifuFiles();
+    void openList();
+  });
   window.goitaPublicKifu = {
     openSubmission, openMine: () => openList(true),
     closeMemberView: () => { if (dialog.open && view === "member") dialog.close(); },

@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=5" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210live" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210seated" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5722,7 +5722,7 @@
            <div id="lobbyHeaderMenu" class="header-menu-popup" hidden>
              <button class="header-menu-item" type="button" data-member-entry onclick="openMemberPage()">ログイン</button>
              <button class="header-menu-item" type="button" onclick="openLobbySettings()">設定</button>
-             <button class="header-menu-item" type="button" onclick="openKifuFiles()">棋譜ファイル</button>
+             <button class="header-menu-item" type="button" onclick="openKifuFiles()">棋譜</button>
              <button class="header-menu-item" type="button" onclick="openSiteInfo('discord')">Discord</button>
            </div>
          </div>
@@ -5877,7 +5877,6 @@
     <div class="lobby-room-section-body">
      <div id="lobbyPublicRoomsPanel" class="lobby-room-panel" role="tabpanel" aria-labelledby="lobbyPublicRoomsTab">
       <div class="public-kifu-room-intro">
-        <button id="openPublicKifuList" type="button" aria-haspopup="dialog" aria-controls="publicKifuDialog">みんなの棋譜</button>
         <p id="lobbyPublicRoomsDescription" class="lobby-room-panel-description">誰でも自由に参加・観戦できる対局室です。</p>
         <button id="openLobbyHallButton" type="button" aria-haspopup="dialog" aria-controls="lobbyHall" onclick="openLobbyHall(this)">3D会場を歩く</button>
       </div>
@@ -5919,6 +5918,9 @@
         <h2 id="lobbyHallTitle">どこかの集会室</h2>
         <p class="hall-help">WASDで移動、マウスで視点移動、Eで操作、Escでカーソルに戻ります。</p>
       </div>
+      <label class="hall-eye-height"><span>目線の高さ</span>
+        <input type="range" min="1.40" max="2.65" step="0.05" value="2.05">
+      </label>
       <button class="hall-close" type="button" aria-label="閉じる" autofocus>×</button>
     </header>
     <p class="hall-status" role="status" data-i18n-ignore hidden></p>
@@ -5928,12 +5930,22 @@
         <button type="button" class="hall-lock hall-control primary" hidden>会場をクリックして操作を開始</button>
         <span class="hall-reticle" aria-hidden="true" hidden></span>
         <p class="hall-interaction" role="status" hidden></p>
+        <div class="hall-round-overlay"></div>
       </div>
       <aside class="hall-side">
         <div class="hall-tabs"></div>
         <div class="hall-detail"></div>
+        <div class="hall-match">
+          <h3 class="hall-match-title"></h3>
+          <p class="hall-match-status" aria-live="polite"></p>
+          <p class="hall-match-score"></p>
+          <div class="hall-match-seats"></div>
+          <div class="hall-match-host"></div>
+          <button class="hall-leave-seat hall-control" type="button">会場を歩く</button>
+        </div>
       </aside>
     </div>
+    <div class="hall-hand-controls"></div>
   </dialog>
   <footer class="lobby-footer">
     <div class="lobby-footer-main">
@@ -6022,7 +6034,7 @@
         <div id="roomHeaderMenu" class="header-menu-popup" hidden>
           <button class="header-menu-item" type="button" data-member-entry onclick="openMemberPage()">ログイン</button>
           <button id="roomSettingsBtn" class="header-menu-item" type="button" onclick="openSettingsModal(gid)" style="display:none;">設定</button>
-          <button class="header-menu-item" type="button" onclick="openKifuFiles()">棋譜ファイル</button>
+          <button class="header-menu-item" type="button" onclick="openKifuFiles()">棋譜</button>
           <button id="debugTraceMenuItem" class="header-menu-item" type="button" onclick="openDebugTrace()" style="display:none;">スコアアタック</button>
           <button class="header-menu-item" type="button" onclick="openSiteInfo('discord')">Discord</button>
         </div>
@@ -7102,14 +7114,15 @@
 
 <div id="kifuFilesModal" class="modal-overlay" onclick="if(event.target===this) closeKifuFiles()">
   <div class="modal-content settings-modal-content" role="dialog" aria-modal="true" aria-labelledby="kifuFilesTitle">
-    <button class="settings-modal-close" type="button" onclick="closeKifuFiles()" aria-label="棋譜ファイルを閉じる">×</button>
-    <h3 id="kifuFilesTitle">棋譜ファイル</h3>
+    <button class="settings-modal-close" type="button" onclick="closeKifuFiles()" aria-label="閉じる">×</button>
+    <h3 id="kifuFilesTitle">棋譜</h3>
     <div class="kifu-files-body">
       <div class="kifu-file-actions">
         <button id="kifuFileSave" type="button" onclick="downloadKifu(false)">棋譜を保存</button>
         <button id="kifuFileSaveAnonymous" type="button" onclick="downloadKifu(true)">棋譜を匿名で保存</button>
         <button id="kifuBoardImageButton" type="button" onclick="downloadCurrentBoardImage(this)">現在の盤面を画像で保存</button>
         <button type="button" onclick="document.getElementById('kifuFileInput').click()">棋譜を読み込んで見る</button>
+        <button id="openPublicKifuList" type="button" aria-haspopup="dialog" aria-controls="publicKifuDialog">みんなの棋譜</button>
         <input id="kifuFileInput" type="file" accept=".yaml,.yml,.txt,text/yaml,text/plain" hidden onchange="readKifuFile(this)">
       </div>
       <p class="settings-help-text">保存は終局後に利用できます。読み込むファイルは解析のために送信しますが、サーバーには保存しません。</p>
@@ -7590,8 +7603,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261210live"></script>
-<script src="/static/i18n.js?v=20261210live"></script>
+<script src="/static/i18n-en.js?v=20261210seated"></script>
+<script src="/static/i18n.js?v=20261210seated"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -7620,6 +7633,7 @@
 </script>
 <script>
 const API = "";
+let lobbyHallPlayRoom = "";
 const MAIN_GID = "main";
 const MAIN_ROOM_IDS = new Set([MAIN_GID, "main-b", "main-c", "main-e", "main-d", "main-f"]);
 const MEETING_ROOM_GID = "main-d";
@@ -9588,7 +9602,7 @@ function setBoardViewControl(mode) {
 }
 
 function applyBoardViewMode() {
-    const boardViewsEnabled = supportsAlternateBoardViews(gid) && !document.body.classList.contains("tutorial-animals");
+    const boardViewsEnabled = !lobbyHallPlayRoom && supportsAlternateBoardViews(gid) && !document.body.classList.contains("tutorial-animals");
     const boardViewMode = effectiveBoardViewMode(gid);
     const sharedKifuBoardActive = document.body.classList.contains(
         "shared-kifu-board-active"
@@ -10606,8 +10620,9 @@ function isGatheringRoomId(roomId) {
     return roomId === MEETING_ROOM_GID || GATHERING_TABLE_IDS.has(roomId);
 }
 
-async function joinMainRoom(roomId = MAIN_GID, roomName = "みんなでごいたA") {
+async function joinMainRoom(roomId = MAIN_GID, roomName = "みんなでごいたA", {keepHall = false} = {}) {
     if (latestGatheringEvent?.enabled && GATHERING_HUMAN_PUBLIC_ROOM_IDS.has(roomId)) {
+        if (keepHall) return;
         await joinGatheringRoom();
         return;
     }
@@ -10615,7 +10630,7 @@ async function joinMainRoom(roomId = MAIN_GID, roomName = "みんなでごいた
         await joinGatheringRoom();
         return;
     }
-    await enterRoom(roomId, roomName);
+    await enterRoom(roomId, roomName, {keepHall});
 }
 
 function isDebugRoomRequested() {
@@ -10778,8 +10793,11 @@ async function tryJoinRoom(targetGid, isPrivate) {
     await enterRoom(targetGid, targetGid);
 }
 
-async function enterRoom(targetGid, roomName) {
-    lobbyHall?.close();
+async function enterRoom(targetGid, roomName, {keepHall = false} = {}) {
+    if (!keepHall) {
+        unmountLobbyHallGame();
+        lobbyHall?.close();
+    }
     hideRoundStartBanner(true);
     window.goitaSoloDiscord?.reset?.();
     cancelImmediateAction();
@@ -10965,6 +10983,7 @@ async function returnToLobby() {
     
     if (isPersonalScoreRoom()) gid = MAIN_GID;
     connectWS("lobby");
+    unmountLobbyHallGame();
     fetchRoomList();
 }
 
@@ -11713,14 +11732,14 @@ async function joinGatheringQueue() {
     }
 }
 
-async function openGatheringTable(tableId, tableName = "") {
+async function openGatheringTable(tableId, tableName = "", {keepHall = false} = {}) {
     if (!GATHERING_TABLE_IDS.has(tableId)) return;
     if (!latestGatheringEvent?.joined) {
-        await enterRoom(MEETING_ROOM_GID, "そろうごいた会　待合室");
+        await enterRoom(MEETING_ROOM_GID, "そろうごいた会　待合室", {keepHall});
         await joinGatheringQueue();
         if (!latestGatheringEvent?.joined) return;
     }
-    await enterRoom(tableId, `そろうごいた会　${tableName || gatheringLobbyTableName(tableId)}`);
+    await enterRoom(tableId, `そろうごいた会　${tableName || gatheringLobbyTableName(tableId)}`, {keepHall});
 }
 
 async function leaveGatheringEvent() {
@@ -12181,6 +12200,76 @@ document.addEventListener("visibilitychange", refreshLobbyDiscordVoice);
 let lobbyHall = null;
 let lobbyHallRooms = [];
 let lobbyHallLastRefresh = 0;
+const lobbyHallGameControls = new Map();
+
+function mountLobbyHallGame(roomId) {
+    lobbyHallPlayRoom = roomId;
+    document.body.classList.add("hall-playing");
+    const hall = document.getElementById("lobbyHall");
+    for (const [id, destination] of [
+        ["seatButtons", ".hall-match-seats"],
+        ["hostControlsPanel", ".hall-match-host"],
+        ["handsArea", ".hall-hand-controls"],
+        ["handHint", ".hall-hand-controls"],
+        ["roundStartBanner", ".hall-round-overlay"],
+        ["seatModeModal", null],
+    ]) {
+        const element = document.getElementById(id);
+        const placeholder = document.createComment(id);
+        element.before(placeholder);
+        lobbyHallGameControls.set(element, placeholder);
+        (destination ? hall.querySelector(destination) : hall).append(element);
+    }
+}
+
+function unmountLobbyHallGame() {
+    if (!lobbyHallPlayRoom) return;
+    lobbyHallPlayRoom = "";
+    closeSeatMenu();
+    document.body.classList.remove("hall-playing");
+    for (const [element, placeholder] of lobbyHallGameControls) placeholder.replaceWith(element);
+    lobbyHallGameControls.clear();
+    lobbyHall?.endPlay();
+}
+
+function syncLobbyHallMatch(state) {
+    if (!lobbyHallPlayRoom || gid !== lobbyHallPlayRoom) return;
+    const room = lobbyHallRooms.find(item => item.id === gid);
+    if (!room) return;
+    const log = state.log || [];
+    let lastMove = null;
+    for (let index = log.length - 1; index >= 0 && !lastMove; index--) lastMove = parseLogMove(log[index]);
+    const preview = pendingBlockPreview(state);
+    let boardPublic = state.board_public;
+    if (preview && boardPublic?.[preview.seat]) {
+        const row = boardPublic[preview.seat];
+        const receive = [...row.receive];
+        receive[preview.idx] = "■";
+        boardPublic = {...boardPublic, [preview.seat]: {...row, receive}};
+    }
+    const board = buildMeetingPublicTableSnapshot({
+        ...state, game_id: gid, room_name: room.name, board_public: boardPublic,
+    });
+    const seats = Object.fromEntries(["A", "B", "C", "D"].map(seat => [
+        seat, seatIsAi(state, seat) ? "ai" : seatIsHuman(state, seat) ? "human" : "empty",
+    ]));
+    const result = state.finished && state.winner
+        ? `${state.winner} · ${uiText("上がり")} · +${Number(state.last_round_score) || 0}`
+        : state.turn
+            ? `${uiText("手番")} · ${state.turn} ${board.names[state.turn] || ""}`.trimEnd()
+            : uiText("開始待ち");
+    lobbyHall.setMatch({
+        room: {...room, seats, names: board.names, started: board.isStarted},
+        board,
+    }, isSpectator() ? "" : mySeat,
+    state.is_started && !state.finished && lastMove?.type === "pass"
+        ? `${result} / ${lastMove.seat} · ${uiText("パス")}` : result);
+}
+
+function lobbyHallKifuSnapshot(payload) {
+    const {board} = buildResearchKifuFinalState(payload);
+    return buildMeetingPublicTableSnapshot({game_id: "kifu", board_public: board, finished: true}).pieces;
+}
 
 function syncLobbyHall() {
     lobbyHall?.update({
@@ -12207,23 +12296,41 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210live");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210seated");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
                     peopleFragment: buildSitePeopleFragment,
                     enter: async (room, seat) => {
+                        const keepHall = !!seat;
+                        if (keepHall) mountLobbyHallGame(room.id);
                         try {
-                            if (room.gathering) await openGatheringTable(room.id, room.name);
-                            else await joinMainRoom(room.id, room.name);
-                            if (seat && gid === room.id) await selectSeat(seat);
+                            if (room.gathering) await openGatheringTable(room.id, room.name, {keepHall});
+                            else await joinMainRoom(room.id, room.name, {keepHall});
+                            if (!seat) return true;
+                            if (document.getElementById("gameView").style.display !== "none" && gid === room.id) {
+                                await selectSeat(seat);
+                                if (gid === room.id && mySeat === seat && lobbyHallPlayRoom === gid) return true;
+                            }
                         } catch (error) {
                             console.error("Could not enter a hall table", error);
-                            alert(uiText("対局ルームに入れませんでした。"));
+                            if (!keepHall) alert(uiText("対局ルームに入れませんでした。"));
                         }
+                        if (keepHall) {
+                            if (document.getElementById("gameView").style.display !== "none") await returnToLobby();
+                            else unmountLobbyHallGame();
+                        }
+                        return false;
                     },
-                    openKifu: () => document.getElementById("openPublicKifuList").click(),
-                    openDiscord: openDiscordCommunity,
+                    leave: async () => {
+                        if (!isSpectator() && latestState?.is_started && !latestState.match_finished
+                            && !confirm(uiText("対局中の席を離れますか？"))) return false;
+                        await returnToLobby();
+                        return true;
+                    },
+                    renderKifu: (payload, container) => renderResearchKifuBoard(payload, {container}),
+                    kifuSnapshot: lobbyHallKifuSnapshot,
+                    openContact: () => openSiteInfo("contact"),
                     refreshBoards: refreshLobbyPublicPixelBoards,
                     ads: window.goitaRegionalAds?.wall,
                 });
@@ -17758,13 +17865,13 @@ function buildMeetingPublicTableSnapshot(table) {
       piece === "■" || !!table.board_public?.[slot.p]?.receive_hidden?.[slot.idx]
     );
     pieces.push({
-      key: `${table.game_id}-${slot.p}-${kindKey}-${slot.idx}-${piece}`,
+      key: `${table.game_id}-${slot.p}-${kindKey}-${slot.idx}-${hidden ? "■" : piece}`,
       col,
       row,
       seat: slot.p,
       phys: slot.phys,
       kind: kindKey,
-      piece: String(piece),
+      piece: hidden ? "■" : String(piece),
       label: hidden ? "" : pieceToLabel(piece),
       englishLabel: hidden || currentUiLanguage() !== "en" ? "" : pieceEnglishName(piece),
       hidden,
@@ -17934,7 +18041,7 @@ async function refreshMeetingPublicTables(force = false) {
 }
 
 function renderBoard3D(state) {
-  if(document.body.classList.contains("shared-kifu-board-active")) {
+  if(lobbyHallPlayRoom || document.body.classList.contains("shared-kifu-board-active")) {
     window.goitaBoard3D?.setVisible?.(false);
     return;
   }
@@ -17948,7 +18055,7 @@ function renderBoard3D(state) {
 }
 
 function renderBoardPixel(state) {
-  if(document.body.classList.contains("shared-kifu-board-active")) {
+  if(lobbyHallPlayRoom || document.body.classList.contains("shared-kifu-board-active")) {
     window.goitaBoardPixel?.setVisible?.(false);
     return;
   }
@@ -18557,6 +18664,7 @@ function cWinsInLogEntry(state, entry){
 
 function renderBoard(state){
   state = immediateActionView(state);
+  syncLobbyHallMatch(state);
   const board=document.getElementById("board");
   board.closest(".board-wrap")?.classList.toggle(
     "practice-round-board",
@@ -20131,7 +20239,7 @@ window.addEventListener("load", async ()=>{
   showLobbyWelcomeToast();
 });
 </script>
-<script src="/static/public-kifu.js?v=4"></script>
+<script src="/static/public-kifu.js?v=20261210seated"></script>
 <script src="/static/vrcSoloCoop.js?v=20261021mixed"></script>
 </body>
 </html>

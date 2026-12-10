@@ -6,13 +6,13 @@ const SEATS = [
 ];
 const ROOM_HALF_WIDTH = 6.15;
 const BOARD_WIDTH = 1.62;
-const EYE_HEIGHT = 2.02;
 const AD_COLORS = {
   standard: "#fffaf0", blue: "#eef6ff", green: "#eef9f1", orange: "#fff3e5",
   pink: "#fff0f4", gray: "#f3f5f7",
 };
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
-const ROWS_PER_PAGE = 7;
+const ROWS_PER_COLUMN = 10;
+const ROWS_PER_PAGE = ROWS_PER_COLUMN * 2;
 
 function signText(context, value, x, y, width) {
   let text = String(value ?? "");
@@ -39,6 +39,8 @@ export class HallScene {
     this.keys = new Set();
     this.yaw = Math.PI;
     this.pitch = -0.16;
+    this.eyeHeight = 2.05;
+    this.sitting = null;
     this.locked = false;
     this.playerPage = 0;
     this.frame = 0;
@@ -78,8 +80,8 @@ export class HallScene {
         const chair = table.seats.get(seat);
         const status = room.seats[seat];
         chair.cushion.material = status === "empty" ? this.materials.free : this.materials.occupied;
-        chair.player.visible = status !== "empty";
-        chair.body.material = status === "ai" ? this.materials.aiSuit : this.materials.playerSuit;
+        chair.player.visible = status === "human";
+        chair.robot.visible = status === "ai";
       }
     }
     this.setBoards(snapshots, false);
@@ -99,9 +101,10 @@ export class HallScene {
       ceiling: 0xe3e2d9, light: 0xfffaf1,
       glass: 0x99bdcb, blind: 0xe3d9c3, table: 0xcbd2cf, leg: 0x647273,
       free: 0xc6a467, occupied: 0x61787b, board: 0xbe8e56, liveBoard: 0xd6a059,
-      boardCenter: 0xf4dcaa, panel: 0x3e6269, whiteboard: 0xf8f8eb, door: 0x907755,
+      boardCenter: 0xf4dcaa, panel: 0x3e6269, whiteboard: 0xf8f8eb, door: 0xb1a58c,
       mat: 0x72837f, suit: 0x205565, shoes: 0x3c3630, face: 0xf1c095, hair: 0x3a3128,
-      playerSuit: 0x784c37, aiSuit: 0x506785, tile: 0xf1c688, tileBack: 0xe0b87b,
+      playerSuit: 0x784c37, robotShell: 0x9aaeb8, robotTrim: 0x506785, robotEyes: 0x5cdeef,
+      tile: 0xf1c688, tileBack: 0xe0b87b,
       tileCurrent: 0xffe195, turn: 0x31a398, seatedFace: 0xf1c095, seatedHair: 0x3a3128,
     };
     this.materials = Object.fromEntries(Object.entries(palette).map(
@@ -109,6 +112,7 @@ export class HallScene {
     ));
     this.materials.ceiling.emissive.set(0x78756b);
     this.materials.light.emissive.set(0xa9a396);
+    this.materials.robotEyes.emissive.set(0x237d8a);
     this.depth = Math.max(18.8, Math.ceil(rooms.length / 2) * 5.6 + 7.6);
     this.tables = new Map();
     this.targets = [];
@@ -136,10 +140,13 @@ export class HallScene {
     for (const x of [-3.6, 0, 3.6]) {
       this.box(this.scene, [0.21, 0.07, this.depth - 1.6], [x, 3.14, 0], "light");
     }
-    this.box(this.scene, [1.68, 2.55, 0.15], [0, 1.275, -back - 0.14], "frame");
-    this.box(this.scene, [1.47, 2.38, 0.12], [0, 1.19, -back - 0.22], "door");
-    this.box(this.scene, [0.08, 0.18, 0.09], [0.52, 1.03, -back - 0.30], "leg");
-    this.box(this.scene, [0.17, 0.045, 0.10], [0.46, 1.04, -back - 0.36], "frame");
+    const entrance = -back;
+    this.box(this.scene, [1.71, 2.48, 0.14], [0, 1.24, entrance - 0.14], "leg");
+    this.box(this.scene, [1.59, 2.39, 0.10], [0.01, 1.215, entrance - 0.24], "door");
+    this.box(this.scene, [3.34, 0.12, 0.13], [0.80, 2.52, entrance - 0.22], "leg");
+    this.box(this.scene, [1.70, 0.022, 0.22], [0, 0.013, entrance - 0.26], "frame");
+    this.box(this.scene, [0.13, 0.29, 0.018], [-0.61, 1.11, entrance - 0.30], "frame");
+    this.box(this.scene, [0.076, 0.22, 0.012], [-0.61, 1.11, entrance - 0.314], "leg");
     for (const x of [-4.02, 0, 4.02]) {
       this.box(this.scene, [3.75, 1.65, 0.12], [x, 2.19, back + 0.16], "frame");
       this.box(this.scene, [3.53, 1.42, 0.14], [x, 2.19, back + 0.23], "glass");
@@ -148,12 +155,13 @@ export class HallScene {
       }
     }
     const wallPanels = [
-      ["players", [0, 1.55, back + 0.51], 0],
-      ["bulletin", [-ROOM_HALF_WIDTH + 0.13, 1.60, back + 3.4], Math.PI / 2],
-      ["ad", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 3.0], -Math.PI / 2],
+      ["players", [0, 1.57, back + 0.51], 0, [5.8, 2.65], [1660, 760]],
+      ["bulletin", [-ROOM_HALF_WIDTH + 0.13, 1.60, back + 3.4], Math.PI / 2, [3.85, 2.42], [1280, 806]],
+      ["ad", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 3.0], -Math.PI / 2, [3.45, 2.24]],
+      ["recruitment", [ROOM_HALF_WIDTH - 0.13, 1.58, -back - 7.1], -Math.PI / 2, [2.65, 1.72]],
     ];
-    for (const [kind, position, rotation] of wallPanels) {
-      const sign = this.sign(position, [3.45, 2.24], false);
+    for (const [kind, position, rotation, dimensions, resolution] of wallPanels) {
+      const sign = this.sign(position, dimensions, false, resolution);
       sign.mesh.rotation.y = rotation;
       this.bind(sign.mesh, { kind });
       this.panels.set(kind, sign);
@@ -221,15 +229,25 @@ export class HallScene {
       this.bind(cushion, target);
       this.bind(back, target);
       const player = new THREE.Group();
-      const body = this.box(player, [0.35, 0.47, 0.24], [0, 0.74, -0.04], "playerSuit");
+      this.box(player, [0.35, 0.47, 0.24], [0, 0.74, -0.04], "playerSuit");
       this.box(player, [0.26, 0.28, 0.24], [0, 1.11, -0.1], "seatedFace");
       this.box(player, [0.28, 0.10, 0.26], [0, 1.27, -0.1], "seatedHair");
+      const robot = new THREE.Group();
+      this.box(robot, [0.38, 0.42, 0.28], [0, 0.74, -0.04], "robotTrim");
+      this.box(robot, [0.32, 0.257, 0.26], [0, 1.10, -0.1], "robotShell");
+      this.box(robot, [0.27, 0.11, 0.023], [0, 1.12, -0.24], "robotTrim");
+      for (const side of [-1, 1]) {
+        this.box(robot, [0.044, 0.035, 0.018], [side * 0.066, 1.12, -0.256], "robotEyes");
+        this.box(robot, [0.057, 0.126, 0.14], [side * 0.183, 1.10, -0.1], "robotTrim");
+      }
+      this.box(robot, [0.026, 0.10, 0.026], [0, 1.267, -0.11], "robotTrim");
+      this.box(robot, [0.052, 0.047, 0.052], [0, 1.32, -0.11], "robotEyes");
       const turn = new THREE.Mesh(this.turnGeometry, this.materials.turn);
       turn.rotation.x = -Math.PI / 2;
       turn.position.y = 0.024;
       turn.visible = false;
-      chair.add(player, turn);
-      seats.set(seat, { cushion, player, body, turn });
+      chair.add(player, robot, turn);
+      seats.set(seat, { cushion, player, robot, turn });
       this.obstacles.push([x + dx, z + dz, 0.43, 0.43]);
     }
     this.tables.set(id, { board, seats, sign, score, tiles, pieces: new Map(), round: null });
@@ -319,10 +337,9 @@ export class HallScene {
     if (redraw) this.draw();
   }
 
-  sign(position, [width, height], floating) {
+  sign(position, [width, height], floating, resolution = floating ? [640, 112] : [1024, 664]) {
     const canvas = document.createElement("canvas");
-    canvas.width = floating ? 640 : 1024;
-    canvas.height = floating ? 112 : 664;
+    [canvas.width, canvas.height] = resolution;
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const mesh = floating
@@ -372,15 +389,108 @@ export class HallScene {
   }
 
   paintPanels() {
-    const { players, label, event, noPlayers, nextPage, read, ad, adLabel, adOpen } = this.panelData;
+    const { players, label, bulletin, noPlayers, nextPage, read, ad, adLabel, adOpen, recruitment, contact } = this.panelData;
     this.playerPages = Math.max(1, Math.ceil(players.length / ROWS_PER_PAGE));
     this.playerPage = Math.min(this.playerPage, this.playerPages - 1);
     const first = this.playerPage * ROWS_PER_PAGE;
-    this.paintSign(this.panels.get("players"), label.players,
+    this.paintPlayers(this.panels.get("players"), label.players,
       players.length ? players.slice(first, first + ROWS_PER_PAGE) : [[noPlayers, ""]],
       this.playerPages > 1 ? `${this.playerPage + 1}/${this.playerPages}   ${nextPage}` : "");
-    this.paintSign(this.panels.get("bulletin"), label.bulletin, event.map(text => [text, ""]), read);
+    this.paintBulletin(this.panels.get("bulletin"), bulletin, read);
     this.paintAd(this.panels.get("ad"), ad, adLabel, adOpen);
+    this.paintAd(this.panels.get("recruitment"), recruitment, adLabel, contact);
+  }
+
+  paintPlayers(sign, title, rows, footer) {
+    const key = JSON.stringify([title, rows, footer]);
+    if (sign.key === key) return;
+    sign.key = key;
+    const {width, height} = sign.canvas;
+    const context = sign.canvas.getContext("2d");
+    context.fillStyle = "#f5f5ed";
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = "#183f46";
+    context.fillRect(0, 0, width, 103);
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillStyle = "#fff";
+    context.font = "700 62px system-ui, sans-serif";
+    signText(context, title, 32, 53, width - 64);
+    const column = width / 2;
+    rows.forEach(([name, location], index) => {
+      const x = index < ROWS_PER_COLUMN ? 0 : column;
+      const y = 103 + (index % ROWS_PER_COLUMN) * 59;
+      context.fillStyle = index % 2 ? "#e2ebe6" : "#f5f5ed";
+      context.fillRect(x + 5, y, column - 10, 58);
+      context.fillStyle = "#183f46";
+      context.font = "600 42px system-ui, sans-serif";
+      signText(context, name, x + 26, y + 30, location ? 380 : column - 52);
+      if (location) {
+        context.font = "36px system-ui, sans-serif";
+        signText(context, location, x + 425, y + 30, column - 451);
+      }
+    });
+    if (footer) {
+      context.fillStyle = "#183f46";
+      context.font = "36px system-ui, sans-serif";
+      signText(context, footer, 28, height - 32, width - 56);
+    }
+    sign.texture.needsUpdate = true;
+  }
+
+  paintBulletin(sign, {title, rows, current, pieces, status}, footer) {
+    const key = JSON.stringify([title, rows, current, pieces, status, footer]);
+    if (sign.key === key) return;
+    sign.key = key;
+    const {width, height} = sign.canvas;
+    const context = sign.canvas.getContext("2d");
+    context.fillStyle = "#f5f5ed";
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = "#183f46";
+    context.fillRect(0, 0, width, 106);
+    context.fillStyle = "#fff";
+    context.textBaseline = "middle";
+    context.textAlign = "left";
+    context.font = "700 62px system-ui, sans-serif";
+    signText(context, title, 30, 54, width - 60);
+    rows.forEach((name, index) => {
+      const y = 136 + index * 86;
+      context.fillStyle = index === current ? "#c9dfd8" : "#e7ede6";
+      context.fillRect(28, y, 552, 72);
+      context.fillStyle = "#183f46";
+      context.font = "600 42px system-ui, sans-serif";
+      signText(context, name, 47, y + 36, 510);
+    });
+    if (pieces.length) {
+      const x = 634, y = 130, size = 75;
+      context.fillStyle = "#bd9163";
+      context.fillRect(x - 8, y - 8, size * 8 + 16, size * 8 + 16);
+      context.fillStyle = "#e8ce9d";
+      context.fillRect(x, y, size * 8, size * 8);
+      context.fillStyle = "#cfaf81";
+      for (let index = 1; index < 8; index++) {
+        context.fillRect(x + index * size, y, 1, size * 8);
+        context.fillRect(x, y + index * size, size * 8, 1);
+      }
+      for (const piece of pieces) {
+        const seatRotation = SEATS.find(([seat]) => seat === piece.seat)?.[3] || 0;
+        context.save();
+        context.translate(x + (piece.col - 0.5) * size, y + (piece.row - 0.5) * size);
+        context.rotate(seatRotation);
+        context.fillStyle = piece.hidden ? "#aa7e4e" : "#fff0c7";
+        context.fillRect(-32, -34, 64, 68);
+        context.fillStyle = "#36251a";
+        context.textAlign = "center";
+        context.font = "700 47px system-ui, sans-serif";
+        context.fillText(piece.label, 0, 0);
+        context.restore();
+      }
+    }
+    context.fillStyle = "#183f46";
+    context.font = "40px system-ui, sans-serif";
+    if (status) signText(context, status, 30, rows.length ? 685 : 160, width - 60);
+    signText(context, footer, 30, height - 33, width - 60);
+    sign.texture.needsUpdate = true;
   }
 
   paintAd(sign, ad, label, open) {
@@ -435,7 +545,7 @@ export class HallScene {
   }
 
   async lock() {
-    if (this.locked || this.lockPending) return;
+    if (this.sitting || this.locked || this.lockPending) return;
     this.lockPending = true;
     try {
       this.canvas.focus({ preventScroll: true });
@@ -445,13 +555,26 @@ export class HallScene {
     } finally {
       this.lockPending = false;
       // A pending request can finish after the modal has already closed.
-      if (this.events.signal.aborted) this.unlock();
+      if (this.sitting || this.events.signal.aborted) this.unlock();
     }
   }
 
   unlock() {
     this.keys.clear();
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+  }
+
+  setEyeHeight(height) {
+    this.eyeHeight = height;
+    this.draw();
+  }
+
+  sit(roomId, seat) {
+    if (roomId && !seat) return;
+    if (roomId === this.sitting?.roomId && seat === this.sitting?.seat) return;
+    this.sitting = roomId ? {roomId, seat} : null;
+    if (this.sitting) this.unlock();
+    this.draw();
   }
 
   syncLock() {
@@ -547,13 +670,27 @@ export class HallScene {
 
   draw() {
     if (!this.scene) return;
+    const table = this.tables.get(this.sitting?.roomId);
+    this.avatar.visible = !table;
+    for (const entry of this.tables.values()) {
+      entry.sign.mesh.visible = entry !== table;
+      entry.score.mesh.visible = entry !== table && entry.round !== null;
+    }
+    if (table) {
+      const [, x, z] = SEATS.find(([seat]) => seat === this.sitting.seat);
+      const center = table.board.position;
+      this.camera.position.set(center.x + x * 1.23, this.eyeHeight, center.z + z * 1.23);
+      this.camera.lookAt(center.x, 1.04, center.z);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     const position = this.avatar.position;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     const { clamp } = THREE.MathUtils;
     // Keep the shoulder camera inside the side and rear walls at room edges.
     const camera = this.camera.position;
     const xLimit = ROOM_HALF_WIDTH - 0.23, zLimit = this.depth / 2 - 0.23;
-    camera.set(clamp(position.x - sin * 1.83 - cos * 0.50, -xLimit, xLimit), EYE_HEIGHT,
+    camera.set(clamp(position.x - sin * 1.83 - cos * 0.50, -xLimit, xLimit), this.eyeHeight,
       clamp(position.z - cos * 1.83 + sin * 0.50, -zLimit, zLimit));
     const flat = Math.cos(this.pitch);
     this.camera.lookAt(camera.x + sin * flat, camera.y + Math.sin(this.pitch), camera.z + cos * flat);

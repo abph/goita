@@ -11,6 +11,7 @@
   box-shadow: 0 18px 54px #24313240;
 }
 #lobbyHall::backdrop { background: #24313285; }
+body.hall-playing #gameView { display: none !important; }
 .hall-header {
   display: flex;
   align-items: center;
@@ -21,6 +22,15 @@
 }
 .hall-header h2 { margin: 0; font-size: 18px; }
 .hall-help { margin: 4px 0 0; font-size: 12px; color: #4f6160; }
+.hall-eye-height {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: #425552;
+  font-size: 13px;
+}
+.hall-eye-height input { width: clamp(72px, 12vw, 150px); accent-color: #245963; }
 .hall-status { margin: 9px 16px; font-size: 12px; }
 #lobbyHall button { box-sizing: border-box; font-family: inherit; cursor: pointer; }
 #lobbyHall button:focus-visible { outline: 2px solid #236476; outline-offset: 2px; }
@@ -102,7 +112,31 @@
 .hall-seat { min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .hall-room-list { display: grid; gap: 5px; }
 .hall-room-list button { text-align: left; overflow-wrap: anywhere; }
+#lobbyHall .hall-kifu-board {
+  --research-cell: minmax(0, 1fr);
+  --research-gap: 2px;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: 8px 0;
+}
+.hall-match, .hall-hand-controls { display: none; }
+.hall-playing .hall-match, .hall-playing .hall-hand-controls { display: block; }
+.hall-playing .hall-tabs, .hall-playing .hall-detail, .hall-playing .hall-help,
+#lobbyHall .hall-match-seats #btnSpectator { display: none; }
+.hall-playing .hall-stage { height: clamp(260px, 57vh, 490px); }
+.hall-match .hall-match-score { font-variant-numeric: tabular-nums; font-weight: 700; }
+.hall-match .hall-leave-seat { margin-top: 12px; }
+.hall-match-seats .seat-btn { min-width: 44px; }
+#lobbyHall #hostControlsPanel { padding: 0; margin: 10px 0 0; border: 0; background: none; }
+.hall-hand-controls { padding: 8px 12px; border-top: 1px solid #d9e0dd; }
+#lobbyHall .hall-hand-controls .hands-area { margin: 0; }
+#lobbyHall .hall-hand-controls .hint { margin: 6px 0 0; }
+.hall-round-overlay { pointer-events: none; }
 .hall-stage[hidden] + .hall-side { grid-column: 1 / -1; }
+@media (min-width: 900px) {
+  #lobbyHall .hall-hand-controls .hand-row { justify-content: center; }
+  #lobbyHall .hall-hand-controls .hand-row-pieces { grid-template-columns: repeat(8, auto); }
+}
 @media (max-width: 700px) {
   .hall-layout { grid-template-columns: minmax(0, 1fr); }
   .hall-stage { height: clamp(260px, 48vh, 420px); }

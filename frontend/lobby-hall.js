@@ -3,7 +3,9 @@ const WALLS = [
 ];
 const SEATS = ["A", "B", "C", "D"];
 
-export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDiscord, peopleFragment, refreshBoards, ads }) {
+export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, peopleFragment, refreshBoards, renderKifu, kifuSnapshot, ads }) {
+  // The lobby is hidden by enterRoom while the dialog stays open.
+  document.body.append(dialog);
   const stage = dialog.querySelector(".hall-stage");
   const lockButton = dialog.querySelector(".hall-lock");
   const reticle = dialog.querySelector(".hall-reticle");
@@ -12,6 +14,11 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
   const tabs = dialog.querySelector(".hall-tabs");
   const status = dialog.querySelector(".hall-status");
   const close = dialog.querySelector(".hall-close");
+  const eyeHeight = dialog.querySelector(".hall-eye-height input");
+  const matchTitle = dialog.querySelector(".hall-match-title");
+  const matchStatus = dialog.querySelector(".hall-match-status");
+  const matchScore = dialog.querySelector(".hall-match-score");
+  const leaveButton = dialog.querySelector(".hall-leave-seat");
   let data = { rooms: [], people: [], peopleRows: [], boards: [], eventActive: false };
   let selected = { kind: "rooms" };
   let renderer = null;
@@ -23,7 +30,20 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
   let adTimer = 0;
   let adRequest = null;
   let wallAd = null;
+  let playingRoom = "";
+  let match = null;
+  let posts = [];
+  let post = null;
+  let postId = null;
+  let kifuStatus = "";
+  let kifuRequest = null;
+  let postRequest = null;
   const viewedAds = new Set();
+  const eyeHeightKey = "goitaHallEyeHeight";
+  const savedEyeHeight = Number(localStorage.getItem(eyeHeightKey));
+  if (savedEyeHeight >= Number(eyeHeight.min) && savedEyeHeight <= Number(eyeHeight.max)) {
+    eyeHeight.value = String(savedEyeHeight);
+  }
 
   const el = (tag, value, className = "") => {
     const element = document.createElement(tag);
@@ -46,6 +66,10 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
 
   function renderPanel() {
     if (!dialog.open) return;
+    if (playingRoom) {
+      updateScene();
+      return;
+    }
     const focusKey = document.activeElement?.dataset.hallFocus;
     const activeRoom = data.rooms.find(room => room.id === selected.id);
     if (selected.kind === "table" && !activeRoom) selected = { kind: "rooms" };
@@ -63,7 +87,7 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
         const name = state === "empty" ? t("空席") : state === "ai" ? "AI" : room.names[seat];
         const item = button(`${seat} · ${name}`, () => join(room.id, seat), "hall-control hall-seat");
         item.dataset.hallFocus = "seat-" + seat;
-        item.disabled = started || state !== "empty";
+        item.disabled = !renderer || started || state !== "empty";
         seats.append(item);
       }
       const observe = button(t("観戦する"), () => join(room.id), "hall-control primary");
@@ -74,11 +98,21 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       players.append(peopleFragment(data.people));
       detail.replaceChildren(el("h3", t("プレイヤーリスト")), players);
     } else if (selected.kind === "bulletin") {
-      const options = el("div", "", "hall-controls");
-      options.append(button(t("みんなの棋譜"), () => leaveWith(openKifu)),
-        button(t("Discordを見る"), () => leaveWith(openDiscord)));
-      detail.replaceChildren(el("h3", t("掲示板")),
-        ...(data.eventActive ? [el("p", t("そろうごいた会を開催中です"))] : []), options);
+      const list = el("div", "", "hall-room-list");
+      for (const item of posts) {
+        list.append(panelButton(postTitle(item), "kifu-" + item.id, () => showKifu(item.id), item.id === postId));
+      }
+      detail.replaceChildren(el("h3", t("みんなの棋譜")));
+      if (data.eventActive) detail.append(el("p", t("そろうごいた会を開催中です")));
+      if (post) {
+        const board = el("div", "", "research-kifu-board hall-kifu-board");
+        board.setAttribute("aria-label", t("棋譜の盤面"));
+        renderKifu(post.payload, board);
+        detail.append(board);
+        if (post.description) detail.append(el("p", post.description, "public-kifu-comment"));
+      }
+      if (kifuStatus) detail.append(el("p", t(kifuStatus)));
+      detail.append(list);
     } else {
       const list = el("div", "", "hall-room-list");
       for (const room of data.rooms) {
@@ -97,9 +131,71 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
     updateScene();
   }
 
+  function postTitle(item) {
+    return item.description ? item.title : t(item.title);
+  }
+
+  async function requestKifu(path, signal) {
+    const response = await fetch(path, { cache: "no-store", signal });
+    if (!response.ok) throw new Error("Could not load public kifu");
+    return response.json();
+  }
+
+  async function refreshKifu() {
+    const request = new AbortController();
+    kifuRequest = request;
+    kifuStatus = "棋譜を読み込んでいます。";
+    try {
+      const {items} = await requestKifu("/api/public-kifu?limit=6", request.signal);
+      if (request.signal.aborted) return;
+      posts = items;
+      if (posts.length) {
+        void showKifu(posts[0].id);
+        return;
+      }
+      kifuStatus = "公開されている棋譜はありません。";
+    } catch {
+      if (request.signal.aborted) return;
+      kifuStatus = "棋譜を読み込めませんでした。";
+    }
+    refreshBulletin();
+  }
+
+  async function showKifu(id) {
+    postRequest?.abort();
+    const request = new AbortController();
+    postRequest = request;
+    postId = id;
+    post = null;
+    kifuStatus = "棋譜を読み込んでいます。";
+    refreshBulletin();
+    try {
+      const result = await requestKifu(`/api/public-kifu/${encodeURIComponent(id)}`, request.signal);
+      if (request.signal.aborted) return;
+      post = result.post;
+      kifuStatus = "";
+    } catch {
+      if (request.signal.aborted) return;
+      kifuStatus = "棋譜を読み込めませんでした。";
+    }
+    refreshBulletin();
+  }
+
+  function refreshBulletin() {
+    if (selected.kind === "bulletin" && !playingRoom) renderPanel();
+    else updateScene();
+  }
+
+  function boardSnapshots() {
+    return match ? [...data.boards.filter(board => board.roomId !== playingRoom), match.board] : data.boards;
+  }
+
   function updateScene() {
     if (!renderer) return;
-    renderer.setRooms(data.rooms.map(room => ({ ...room, title: t(room.name) })), {
+    // Keep the active table in the scene if the public room list changes mid-game.
+    const rooms = data.rooms.map(room => room.id === match?.room.id ? match.room : room);
+    if (match && !rooms.some(room => room.id === playingRoom)) rooms.push(match.room);
+    renderer.setRooms(rooms.map(room => ({ ...room, title: t(room.name) })), {
       label: Object.fromEntries(WALLS.map(([kind, text]) => [kind, t(text)])),
       players: data.peopleRows,
       noPlayers: t("現在、このサイトにいる人はいません。"),
@@ -107,12 +203,22 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       read: t("Eで開く"),
       adLabel: t("広告"),
       adOpen: t("Eで広告を見る"),
-      event: [
-        ...(data.eventActive ? [t("そろうごいた会を開催中です")] : []),
-        t("みんなの棋譜"), t("Discordを見る"),
-      ],
+      bulletin: {
+        title: t("みんなの棋譜"),
+        rows: posts.map(postTitle),
+        current: posts.findIndex(item => item.id === postId),
+        pieces: post ? kifuSnapshot(post.payload) : [],
+        status: t(kifuStatus),
+      },
       ad: wallAd,
-    }, data.boards);
+      recruitment: {
+        title: t("広告募集中"),
+        message: t("掲載についてはお問い合わせください。"),
+        background_theme: "green",
+        url: true,
+      },
+      contact: t("Eでお問い合わせ"),
+    }, boardSnapshots());
   }
 
   async function refreshAd() {
@@ -133,13 +239,13 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
   }
 
   function activate(target) {
-    if (!dialog.open || joining) return;
+    if (!dialog.open || joining || playingRoom) return;
     selected = target;
     renderPanel();
   }
 
   function targetedAction(target) {
-    if (!target) return null;
+    if (!target || playingRoom) return null;
     if (target.kind === "players") {
       return renderer?.playerPages > 1 ? { hint: t("Eで次のページ") } : null;
     }
@@ -155,6 +261,12 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       return { hint: t("Eで広告を見る"), run: () => {
         renderer?.unlock();
         ads.open(wallAd);
+      } };
+    }
+    if (target.kind === "recruitment") {
+      return { hint: t("Eでお問い合わせ"), run: () => {
+        closeHall();
+        openContact();
       } };
     }
     const room = data.rooms.find(item => item.id === target.id);
@@ -181,8 +293,8 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
 
   function showLock(locked) {
     if (!locked) unlockedAt = performance.now();
-    lockButton.hidden = locked;
-    reticle.hidden = !locked;
+    lockButton.hidden = locked || !!playingRoom;
+    reticle.hidden = !locked || !!playingRoom;
     if (locked) status.hidden = true;
     else showAim(null);
   }
@@ -195,23 +307,65 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
 
   async function join(roomId, seat = "") {
     const room = data.rooms.find(item => item.id === roomId);
-    if (!dialog.open || joining || !room) return;
-    if (seat && (room.started || room.seats[seat] !== "empty")) {
+    if (!dialog.open || joining || playingRoom || !room) return;
+    if (seat && (!renderer || room.started || room.seats[seat] !== "empty")) {
       renderPanel();
       return;
     }
     joining = true;
+    close.disabled = true;
     try {
-      closeHall();
-      await enter(room, seat);
+      if (!seat) {
+        closeHall();
+        await enter(room, "");
+        return;
+      }
+      playingRoom = roomId;
+      selected = { kind: "table", id: roomId };
+      renderer.sit(roomId, seat);
+      showLock(false);
+      dialog.classList.add("hall-playing");
+      leaveButton.disabled = true;
+      matchTitle.textContent = `${t(room.name)} · ${seat}`;
+      matchStatus.textContent = "";
+      matchScore.textContent = "";
+      if (!await enter(room, seat)) {
+        endPlay();
+        status.textContent = t("着席できませんでした。空いている席を選び直してください。");
+        status.hidden = false;
+      }
     } finally {
       joining = false;
+      close.disabled = false;
+      leaveButton.disabled = false;
     }
   }
 
-  function leaveWith(run) {
-    closeHall();
-    run();
+  function endPlay() {
+    if (!playingRoom) return;
+    playingRoom = "";
+    match = null;
+    dialog.classList.remove("hall-playing");
+    renderer?.sit();
+    lockButton.hidden = !renderer;
+    renderPanel();
+    void refreshBoards();
+  }
+
+  async function leavePlay(closeAfter = false) {
+    if (joining) return;
+    if (!playingRoom) {
+      if (closeAfter) closeHall();
+      return;
+    }
+    joining = true;
+    close.disabled = leaveButton.disabled = true;
+    try {
+      if (await leave() && closeAfter) closeHall();
+    } finally {
+      joining = false;
+      close.disabled = leaveButton.disabled = false;
+    }
   }
 
   function closeHall() {
@@ -220,6 +374,8 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
     clearInterval(boardTimer);
     clearInterval(adTimer);
     adRequest?.abort();
+    kifuRequest?.abort();
+    postRequest?.abort();
     adRequest = null;
     wallAd = null;
     viewedAds.clear();
@@ -236,15 +392,21 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
     if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
   }
 
-  close.addEventListener("click", closeHall);
+  close.addEventListener("click", () => void leavePlay(true));
+  leaveButton.addEventListener("click", () => void leavePlay());
+  eyeHeight.addEventListener("input", () => {
+    const height = Number(eyeHeight.value);
+    renderer?.setEyeHeight(height);
+    localStorage.setItem(eyeHeightKey, String(height));
+  });
   lockButton.addEventListener("click", () => renderer?.lock());
   matchMedia("(hover: hover) and (pointer: fine)").addEventListener("change", event => {
-    if (!event.matches) closeHall();
+    if (!event.matches && !playingRoom && !joining) closeHall();
   });
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
     if (renderer?.locked) renderer.unlock();
-    else if (performance.now() - unlockedAt > 300) closeHall();
+    else if (!playingRoom && !joining && performance.now() - unlockedAt > 300) closeHall();
   });
 
   return {
@@ -253,6 +415,10 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       const token = ++session;
       trigger = buttonElement;
       selected = { kind: "rooms" };
+      posts = [];
+      post = null;
+      postId = null;
+      kifuStatus = "棋譜を読み込んでいます。";
       unlockedAt = -Infinity;
       stage.hidden = false;
       lockButton.textContent = t("会場をクリックして操作を開始");
@@ -261,8 +427,9 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       dialog.showModal();
       stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
       renderPanel();
+      void refreshKifu();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210live");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210seated");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),
@@ -270,13 +437,14 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
           onLockChange: showLock,
           onLockError: showLockError,
         });
-        updateScene();
+        renderer.setEyeHeight(Number(eyeHeight.value));
+        renderPanel();
         lockButton.hidden = false;
         status.hidden = true;
         if (!data.eventActive) void refreshBoards();
         boardTimer = setInterval(() => {
           // Gathering tables already arrive via the lobby's live updates.
-          if (!document.hidden && !data.eventActive && data.rooms.some(room => room.started)) void refreshBoards();
+          if (!playingRoom && !document.hidden && !data.eventActive && data.rooms.some(room => room.started)) void refreshBoards();
         }, 2500);
         void refreshAd();
         adTimer = setInterval(refreshAd, 60000);
@@ -290,6 +458,19 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       }
     },
     close: closeHall,
+    endPlay,
+    setMatch(next, seat, result) {
+      if (next.room.id !== playingRoom) return;
+      const peopleChanged = JSON.stringify(match?.room) !== JSON.stringify(next.room);
+      match = next;
+      matchTitle.textContent = seat ? `${t(next.room.name)} · ${seat}` : t(next.room.name);
+      if (matchStatus.textContent !== result) matchStatus.textContent = result;
+      const {AC, BD} = next.board.scores;
+      matchScore.textContent = `AC ${AC} / BD ${BD}`;
+      renderer?.sit(playingRoom, seat);
+      if (peopleChanged) updateScene();
+      else renderer?.setBoards(boardSnapshots());
+    },
     update(next) {
       const roomsChanged = JSON.stringify(next.rooms) !== JSON.stringify(data.rooms);
       const wallChanged = selected.kind === "players"
@@ -300,12 +481,13 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       data = next;
       if (dialog.open && (roomsChanged || wallChanged)) renderPanel();
       else if (dialog.open && signsChanged) updateScene();
-      else if (dialog.open && boardsChanged) renderer?.setBoards(data.boards);
+      else if (dialog.open && boardsChanged) renderer?.setBoards(boardSnapshots());
     },
     translate() {
       if (!dialog.open) return;
       stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
       lockButton.textContent = t("会場をクリックして操作を開始");
+      leaveButton.textContent = t("会場を歩く");
       renderPanel();
     },
   };
