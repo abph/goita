@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=5" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=1" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210thirdperson" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5917,7 +5917,7 @@
     <header class="hall-header">
       <div>
         <h2 id="lobbyHallTitle">どこかの集会室</h2>
-        <p class="hall-help">床を押すと移動できます。卓を押すと空席を確認できます。</p>
+        <p class="hall-help">WASDで移動、マウスで視点移動、Eで操作、Escでカーソルに戻ります。</p>
       </div>
       <button class="hall-close" type="button" aria-label="閉じる" autofocus>×</button>
     </header>
@@ -5925,7 +5925,9 @@
     <div class="hall-layout" data-i18n-ignore>
       <div class="hall-stage">
         <canvas tabindex="0" aria-label="3D会場を歩く"></canvas>
-        <div class="hall-labels"></div>
+        <button type="button" class="hall-lock hall-control primary" hidden>会場をクリックして操作を開始</button>
+        <span class="hall-reticle" aria-hidden="true" hidden></span>
+        <p class="hall-interaction" role="status" hidden></p>
       </div>
       <aside class="hall-side">
         <div class="hall-tabs"></div>
@@ -7588,8 +7590,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261210hall"></script>
-<script src="/static/i18n.js?v=20261210hall"></script>
+<script src="/static/i18n-en.js?v=20261210thirdperson"></script>
+<script src="/static/i18n.js?v=20261210thirdperson"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -12185,6 +12187,10 @@ function syncLobbyHall() {
         rooms: lobbyHallRooms,
         eventActive: latestGatheringEvent?.enabled === true,
         people: lobbySitePeople,
+        peopleRows: lobbySitePeople.map(person => [
+            person.name_is_default ? uiText(person.name || "ゲスト") : String(person.name || "ゲスト"),
+            formatLobbyPersonLocation(person),
+        ]),
         chat: lobbyChatMessages.filter(item => !item.local_notice && item.origin !== "room")
             .slice(-12).map(item => ({
                 name: localizedChatSender(item, "lobby"),
@@ -12200,9 +12206,10 @@ function refreshOpenLobbyHall() {
 }
 
 async function openLobbyHall(button) {
+    if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210thirdperson");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,

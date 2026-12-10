@@ -5,41 +5,68 @@ const SEATS = [
   ["C", 0, -1.35, Math.PI], ["D", -1.52, 0, -Math.PI / 2],
 ];
 const WALL_MARKERS = [["players", -4.7], ["bulletin", 0], ["chat", 4.7]];
-const STEP = 0.42;
+const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
+const ROWS_PER_PAGE = 7;
+
+function signText(context, value, x, y, width) {
+  let text = String(value ?? "");
+  if (context.measureText(text).width > width) {
+    const characters = Array.from(text);
+    do { characters.pop(); }
+    while (characters.length && context.measureText(characters.join("") + "…").width > width);
+    text = characters.join("") + "…";
+  }
+  context.fillText(text, x, y);
+}
 
 export class HallScene {
-  constructor(canvas, onActivate) {
+  constructor(canvas, { onActivate, onAim, onLockChange, onLockError }) {
     this.canvas = canvas;
     this.onActivate = onActivate;
+    this.onAim = onAim;
+    this.onLockChange = onLockChange;
+    this.onLockError = onLockError;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 90);
+    this.camera = new THREE.PerspectiveCamera(58, 1, 0.08, 75);
     this.raycaster = new THREE.Raycaster();
-    this.floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    this.markers = [];
-    this.path = [];
+    this.keys = new Set();
+    this.yaw = Math.PI;
+    this.pitch = -0.12;
+    this.locked = false;
+    this.playerPage = 0;
     this.frame = 0;
     this.lastTime = 0;
     this.reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.events = new AbortController();
     const options = { signal: this.events.signal };
-    canvas.addEventListener("click", event => this.click(event), options);
-    canvas.addEventListener("keydown", event => this.key(event), options);
+    canvas.addEventListener("click", () => this.lock(), options);
+    document.addEventListener("pointerlockchange", () => this.syncLock(), options);
+    document.addEventListener("pointerlockerror", () => this.onLockError(), options);
+    document.addEventListener("mousemove", event => this.look(event), options);
+    document.addEventListener("keydown", event => this.keyDown(event), options);
+    document.addEventListener("keyup", event => this.keys.delete(event.code), options);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.unlock();
+    }, options);
+    window.addEventListener("blur", () => this.unlock(), options);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
   }
 
-  setRooms(rooms, labels) {
+  setRooms(rooms, panels) {
     const roomKey = rooms.map(room => room.id).join("|");
-    this.markers = labels;
     if (this.roomKey !== roomKey) {
       this.disposeModels();
       this.roomKey = roomKey;
       this.build(rooms);
     }
+    this.panelData = panels;
+    this.paintPanels();
     for (const room of rooms) {
       const table = this.tables.get(room.id);
       table.board.material = room.started ? this.materials.liveBoard : this.materials.board;
+      this.paintSign(table.sign, room.title, [], "", true);
       for (const [seat] of SEATS) {
         table.seats.get(seat).material = room.seats[seat] === "empty"
           ? this.materials.free : this.materials.occupied;
@@ -57,6 +84,7 @@ export class HallScene {
     this.scene.add(light);
     const palette = {
       floor: 0x85918e, seam: 0x788883, wall: 0xf0efea, frame: 0xc8ceca,
+      ceiling: 0xe3e2d9, light: 0xfffaf1,
       glass: 0x99bdcb, blind: 0xe3d9c3, table: 0xcbd2cf, leg: 0x647273,
       free: 0xc6a467, occupied: 0x61787b, board: 0xbe8e56, liveBoard: 0xd6a059,
       boardCenter: 0xf4dcaa, panel: 0x3e6269, whiteboard: 0xf8f8eb,
@@ -65,21 +93,27 @@ export class HallScene {
     this.materials = Object.fromEntries(Object.entries(palette).map(
       ([name, color]) => [name, new THREE.MeshStandardMaterial({ color, roughness: 0.84 })],
     ));
+    this.materials.ceiling.emissive.set(0x78756b);
+    this.materials.light.emissive.set(0xa9a396);
     this.depth = Math.max(13, Math.ceil(rooms.length / 2) * 4.5 + 3);
     this.tables = new Map();
     this.targets = [];
     this.obstacles = [];
-    this.anchors = new Map();
-    this.path = [];
-    this.arrived = null;
+    this.panels = new Map();
+    this.signs = [];
     const back = -this.depth / 2;
     this.box(this.scene, [15.8, 0.16, this.depth], [0, -0.081, 0], "floor");
     for (let x = -6; x <= 6; x += 2) {
       this.box(this.scene, [0.018, 0.008, this.depth], [x, 0.003, 0], "seam");
     }
     this.box(this.scene, [15.8, 3.2, 0.22], [0, 1.6, back], "wall");
-    this.box(this.scene, [0.18, 0.76, this.depth], [-7.9, 0.38, 0], "wall");
-    this.box(this.scene, [0.18, 0.48, this.depth], [7.9, 0.24, 0], "wall");
+    for (const x of [-7.9, 7.9]) {
+      this.box(this.scene, [0.18, 3.2, this.depth], [x, 1.6, 0], "wall");
+    }
+    this.box(this.scene, [15.8, 0.16, this.depth + 0.9], [0, 3.26, 0.45], "ceiling");
+    for (const x of [-4, 0, 4]) {
+      this.box(this.scene, [0.21, 0.07, this.depth - 1.6], [x, 3.14, 0], "light");
+    }
     for (const x of [-5.2, 0, 5.2]) {
       this.box(this.scene, [4.6, 1.65, 0.12], [x, 2.19, back + 0.16], "frame");
       this.box(this.scene, [4.35, 1.42, 0.14], [x, 2.19, back + 0.23], "glass");
@@ -88,10 +122,10 @@ export class HallScene {
       }
     }
     for (const [kind, x] of WALL_MARKERS) {
-      const board = this.box(this.scene, [2.5, 1.12, 0.19], [x, 1.22, back + 0.42],
+      const board = this.box(this.scene, [3.58, 2.36, 0.14], [x, 1.55, back + 0.43],
         kind === "bulletin" ? "whiteboard" : "panel");
       this.bind(board, { kind });
-      this.anchors.set(kind, { label: [x, 1.95, back + 0.58], walk: [x, back + 1.25] });
+      this.panels.set(kind, this.sign([x, 1.55, back + 0.51], [3.45, 2.24], false));
     }
     this.box(this.scene, [2.6, 0.028, 1.2], [0, 0.012, this.depth / 2 - 0.65], "mat");
 
@@ -102,8 +136,10 @@ export class HallScene {
     this.box(this.avatar, [0.34, 0.12, 0.31], [0, 1.13, 0], "hair");
     this.box(this.avatar, [0.10, 0.13, 0.06], [0, 0.96, 0.16], "face");
     this.legs = [-0.10, 0.10].map(x => this.box(this.avatar, [0.14, 0.35, 0.18], [x, 0.18, 0], "shoes"));
+    this.avatarMaterials = [this.materials.suit, this.materials.face, this.materials.hair, this.materials.shoes];
+    for (const material of this.avatarMaterials) material.transparent = true;
     this.avatar.position.set(0, 0, this.depth / 2 - 0.95);
-    this.avatar.rotation.y = Math.PI;
+    this.avatar.rotation.y = this.yaw;
     this.scene.add(this.avatar);
   }
 
@@ -132,7 +168,8 @@ export class HallScene {
     this.bind(board, tableTarget);
     this.bind(center, tableTarget);
     this.obstacles.push([x, z, 1.45, 1.12]);
-    this.anchors.set(id, { label: [x, 1.43, z], walk: [x + 1.01, z + 1.84] });
+    const sign = this.sign([x, 1.48, z], [1.85, 0.32], true);
+    this.bind(sign.mesh, tableTarget);
     const seats = new Map();
     for (const [seat, dx, dz, rotation] of SEATS) {
       const chair = new THREE.Group();
@@ -148,153 +185,226 @@ export class HallScene {
       this.bind(cushion, target);
       this.bind(back, target);
       seats.set(seat, cushion);
-      this.anchors.set(id + seat, { walk: [x + dx * 1.43, z + dz * 1.43] });
       this.obstacles.push([x + dx, z + dz, 0.43, 0.43]);
     }
-    this.tables.set(id, { board, seats });
+    this.tables.set(id, { board, seats, sign });
+  }
+
+  sign(position, [width, height], floating) {
+    const canvas = document.createElement("canvas");
+    canvas.width = floating ? 640 : 1024;
+    canvas.height = floating ? 112 : 664;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const mesh = floating
+      ? new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, toneMapped: false }))
+      : new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+    if (floating) mesh.scale.set(width, height, 1);
+    mesh.position.set(...position);
+    this.scene.add(mesh);
+    const sign = { canvas, texture, mesh, key: "" };
+    this.signs.push(sign);
+    return sign;
+  }
+
+  paintSign(sign, title, rows, footer = "", floating = false) {
+    const key = JSON.stringify([title, rows, footer]);
+    if (sign.key === key) return;
+    sign.key = key;
+    const context = sign.canvas.getContext("2d");
+    const { width, height } = sign.canvas;
+    context.fillStyle = floating ? "#183f46" : "#f5f5ed";
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = "#183f46";
+    if (!floating) context.fillRect(0, 0, width, 110);
+    context.fillStyle = "#fff";
+    context.font = "700 62px system-ui, sans-serif";
+    context.textBaseline = "middle";
+    context.textAlign = floating ? "center" : "left";
+    signText(context, title, floating ? width / 2 : 32, 57, width - 64);
+    rows.forEach(([name, location], i) => {
+      const y = 111 + i * 70;
+      context.fillStyle = i % 2 ? "#e2ebe6" : "#f5f5ed";
+      context.fillRect(0, y, width, 70);
+      context.fillStyle = "#183f46";
+      context.font = "600 47px system-ui, sans-serif";
+      signText(context, name, 29, y + 35, location ? 420 : width - 60);
+      if (location) {
+        context.font = "40px system-ui, sans-serif";
+        signText(context, location, 474, y + 35, width - 506);
+      }
+    });
+    if (footer) {
+      context.fillStyle = "#183f46";
+      context.font = "35px system-ui, sans-serif";
+      signText(context, footer, 30, 631, width - 60);
+    }
+    sign.texture.needsUpdate = true;
+  }
+
+  paintPanels() {
+    const { players, bulletin, chat, label, event, noPlayers, nextPage, read } = this.panelData;
+    this.playerPages = Math.max(1, Math.ceil(players.length / ROWS_PER_PAGE));
+    this.playerPage = Math.min(this.playerPage, this.playerPages - 1);
+    const first = this.playerPage * ROWS_PER_PAGE;
+    this.paintSign(this.panels.get("players"), label.players,
+      players.length ? players.slice(first, first + ROWS_PER_PAGE) : [[noPlayers, ""]],
+      this.playerPages > 1 ? `${this.playerPage + 1}/${this.playerPages}   ${nextPage}` : "");
+    this.paintSign(this.panels.get("bulletin"), label.bulletin, event.map(text => [text, ""]), read);
+    this.paintSign(this.panels.get("chat"), label.chat, chat, read);
   }
 
   resize() {
     if (!this.scene) return;
     const { clientWidth: width, clientHeight: height } = this.canvas;
     if (!width || !height) return;
-    const aspect = width / height;
-    const half = Math.max((this.depth * 0.88 + 3.8) / 2, 9.3 / aspect);
-    Object.assign(this.camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
-    this.camera.position.set(3.2, 23, 22);
-    this.camera.lookAt(0, 0, 0);
-    this.camera.updateMatrixWorld();
+    this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
-    for (const [key, element] of this.markers) {
-      const label = this.anchors.get(key)?.label;
-      if (!label) continue;
-      const point = new THREE.Vector3(...label).project(this.camera);
-      element.style.left = (point.x + 1) * 50 + "%";
-      element.style.top = (1 - point.y) * 50 + "%";
-    }
     this.draw();
   }
 
-  click(event) {
-    const bounds = this.canvas.getBoundingClientRect();
-    this.raycaster.setFromCamera(new THREE.Vector2(
-      ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
-      1 - ((event.clientY - bounds.top) / bounds.height) * 2,
-    ), this.camera);
-    const hit = this.raycaster.intersectObjects(this.targets, false)[0];
-    if (hit) {
-      this.onActivate(hit.object.userData.target);
-      return;
-    }
-    const point = this.raycaster.ray.intersectPlane(this.floor, new THREE.Vector3());
-    if (point && Math.abs(point.x) <= 7.9 && Math.abs(point.z) <= this.depth / 2) {
-      this.walk(point.x, point.z);
+  async lock() {
+    if (this.locked || this.lockPending) return;
+    this.lockPending = true;
+    try {
+      this.canvas.focus({ preventScroll: true });
+      await this.canvas.requestPointerLock();
+    } catch {
+      this.onLockError();
+    } finally {
+      this.lockPending = false;
+      // A pending request can finish after the modal has already closed.
+      if (this.events.signal.aborted) this.unlock();
     }
   }
 
-  key(event) {
-    const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
-    if (!step || !this.avatar) return;
-    event.preventDefault();
-    this.walk(this.avatar.position.x + step[0], this.avatar.position.z + step[1]);
+  unlock() {
+    this.keys.clear();
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
   }
 
-  approach(key, arrived) {
-    const point = this.anchors.get(key)?.walk;
-    if (point) this.walk(...point, arrived);
-    else arrived?.();
+  syncLock() {
+    const locked = document.pointerLockElement === this.canvas;
+    if (locked === this.locked) return;
+    this.locked = locked;
+    this.keys.clear();
+    this.lastTime = 0;
+    this.onLockChange(locked);
+    this.scheduleFrame();
   }
 
-  stopWalking() {
-    this.path = [];
-    this.arrived = null;
+  look(event) {
+    if (!this.locked) return;
+    this.yaw = (this.yaw - event.movementX * 0.0027) % (2 * Math.PI);
+    this.pitch = THREE.MathUtils.clamp(this.pitch - event.movementY * 0.0025, -1.03, 0.72);
+    this.scheduleFrame();
   }
 
-  walk(x, z, arrived) {
-    const start = this.avatar.position;
-    this.path = this.pathTo(start.x, start.z, x, z);
-    this.arrived = arrived;
-    if (this.reduceMotion) {
-      const target = this.path.at(-1);
-      if (target) this.avatar.position.set(target[0], 0, target[1]);
-      this.path = [];
-    }
-    if (!this.frame) {
-      this.lastTime = 0;
-      this.frame = requestAnimationFrame(time => this.animate(time));
-    }
-  }
-
-  pathTo(x, z, targetX, targetZ) {
-    // Breadth-first search over the floor grid. Keeping the grid separate from
-    // the meshes lets a tap just inside a chair resolve to the nearest aisle.
-    const column = Math.floor(7.35 / STEP);
-    const row = Math.floor((this.depth / 2 - 0.56) / STEP);
-    const snap = (point, bound) => Math.max(-bound, Math.min(bound, Math.round(point / STEP)));
-    const start = [snap(x, column), snap(z, row)];
-    const gridKey = (cx, cz) => (cx + column) + (cz + row) * (2 * column + 1);
-    const queue = [{ x: start[0], z: start[1], previous: null }];
-    const visited = new Set([gridKey(...start)]);
-    let nearest = queue[0];
-    let best = Infinity;
-    for (let cursor = 0; cursor < queue.length; cursor++) {
-      const point = queue[cursor];
-      const distance = (point.x * STEP - targetX) ** 2 + (point.z * STEP - targetZ) ** 2;
-      if (distance < best) { best = distance; nearest = point; }
-      if (distance <= (STEP * 0.5) ** 2) break;
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const cx = point.x + dx, cz = point.z + dz, key = gridKey(cx, cz);
-        if (Math.abs(cx) > column || Math.abs(cz) > row || visited.has(key)) continue;
-        if (this.obstacles.some(([ox, oz, w, h]) => Math.abs(cx * STEP - ox) < w && Math.abs(cz * STEP - oz) < h)) continue;
-        visited.add(key);
-        queue.push({ x: cx, z: cz, previous: point });
+  keyDown(event) {
+    if (!this.locked || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.code === "Escape") {
+      event.preventDefault();
+      this.unlock();
+    } else if (MOVEMENT_KEYS.has(event.code)) {
+      event.preventDefault();
+      this.keys.add(event.code);
+      this.scheduleFrame();
+    } else if (event.code === "KeyE" && !event.repeat) {
+      event.preventDefault();
+      const target = this.aimedTarget();
+      if (target?.kind === "players" && this.playerPages > 1) {
+        this.playerPage = (this.playerPage + 1) % this.playerPages;
+        this.paintPanels();
+        this.scheduleFrame();
+      } else if (target) {
+        this.onActivate(target);
       }
     }
-    const path = [];
-    for (let step = nearest; step; step = step.previous) path.push([step.x * STEP, step.z * STEP]);
-    return path.reverse();
+  }
+
+  canMoveTo(x, z) {
+    return Math.abs(x) <= 7.55 && Math.abs(z) <= this.depth / 2 - 0.34
+      && !this.obstacles.some(([ox, oz, w, h]) => Math.abs(x - ox) < w && Math.abs(z - oz) < h);
+  }
+
+  scheduleFrame() {
+    if (!this.frame && this.scene) this.frame = requestAnimationFrame(time => this.animate(time));
   }
 
   animate(time) {
     this.frame = 0;
-    const elapsed = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.06) : 0;
+    const elapsed = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.05) : 0;
     this.lastTime = time;
-    let remaining = elapsed * 5.2;
-    while (this.path.length) {
-      const [x, z] = this.path[0];
-      const dx = x - this.avatar.position.x, dz = z - this.avatar.position.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance > 0.01) this.avatar.rotation.y = Math.atan2(dx, dz);
-      if (remaining >= distance) {
-        this.avatar.position.set(x, 0, z);
-        this.path.shift();
-        remaining -= distance;
-      } else {
-        this.avatar.position.x += dx * remaining / distance;
-        this.avatar.position.z += dz * remaining / distance;
-        break;
-      }
+    let moving = false;
+    if (this.locked && this.keys.size) {
+      const forward = Number(this.keys.has("KeyW")) - Number(this.keys.has("KeyS"));
+      const right = Number(this.keys.has("KeyD")) - Number(this.keys.has("KeyA"));
+      const distance = 3.3 * elapsed / Math.max(1, Math.hypot(forward, right));
+      const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+      const dx = (forward * sin - right * cos) * distance;
+      const dz = (forward * cos + right * sin) * distance;
+      const position = this.avatar.position;
+      const startX = position.x, startZ = position.z;
+      if (this.canMoveTo(position.x + dx, position.z)) position.x += dx;
+      if (this.canMoveTo(position.x, position.z + dz)) position.z += dz;
+      moving = startX !== position.x || startZ !== position.z;
+      this.scheduleFrame();
+    } else {
+      this.lastTime = 0;
     }
-    this.legs.forEach((leg, i) => { leg.rotation.x = this.path.length ? Math.sin(time / 75 + i * Math.PI) * 0.55 : 0; });
+    this.legs.forEach((leg, i) => {
+      leg.rotation.x = moving && !this.reduceMotion ? Math.sin(time / 77 + i * Math.PI) * 0.52 : 0;
+    });
     this.draw();
-    if (this.path.length) this.frame = requestAnimationFrame(next => this.animate(next));
-    else {
-      const callback = this.arrived;
-      this.arrived = null;
-      callback?.();
-    }
   }
 
-  draw() { if (this.scene) this.renderer.render(this.scene, this.camera); }
+  aimedTarget() {
+    // The reticle tests line of sight from the camera, but reach is measured
+    // from the avatar, so the camera cannot interact through a distant aisle.
+    this.raycaster.setFromCamera({ x: 0, y: 0 }, this.camera);
+    const hit = this.raycaster.intersectObjects(this.targets, false)[0];
+    const at = this.avatar.position;
+    if (!hit || hit.distance > 4.7 || Math.hypot(hit.point.x - at.x, hit.point.z - at.z) > 2.35) return null;
+    return hit.object.userData.target;
+  }
+
+  draw() {
+    if (!this.scene) return;
+    const position = this.avatar.position;
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    const { clamp } = THREE.MathUtils;
+    // Keep the shoulder camera inside the side and rear walls at room edges.
+    const camera = this.camera.position;
+    camera.set(clamp(position.x - sin * 1.83 - cos * 0.50, -7.68, 7.68), 1.70,
+      clamp(position.z - cos * 1.83 + sin * 0.50, -this.depth / 2 + 0.23, this.depth / 2 + 0.8));
+    const flat = Math.cos(this.pitch);
+    this.camera.lookAt(camera.x + sin * flat, camera.y + Math.sin(this.pitch), camera.z + cos * flat);
+    this.camera.updateMatrixWorld();
+    this.avatar.rotation.y = this.yaw;
+    const target = this.aimedTarget();
+    const reading = target?.kind === "players";
+    for (const material of this.avatarMaterials) {
+      material.opacity = reading ? 0.25 : 1;
+      material.depthWrite = !reading;
+    }
+    this.renderer.render(this.scene, this.camera);
+    this.onAim(this.locked ? target : null);
+  }
 
   disposeModels() {
-    this.scene?.traverse(object => { object.geometry?.dispose(); });
+    // Sprites share their internal geometry; only the hall's meshes own theirs.
+    this.scene?.traverse(object => { if (object.isMesh) object.geometry.dispose(); });
+    for (const sign of this.signs || []) {
+      sign.texture.dispose();
+      sign.mesh.material.dispose();
+    }
     Object.values(this.materials || {}).forEach(material => material.dispose());
   }
 
   destroy() {
     cancelAnimationFrame(this.frame);
+    this.unlock();
     this.events.abort();
     this.observer.disconnect();
     this.disposeModels();

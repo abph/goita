@@ -5,17 +5,19 @@ const SEATS = ["A", "B", "C", "D"];
 
 export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDiscord, openChat, peopleFragment }) {
   const stage = dialog.querySelector(".hall-stage");
-  const labels = dialog.querySelector(".hall-labels");
+  const lockButton = dialog.querySelector(".hall-lock");
+  const reticle = dialog.querySelector(".hall-reticle");
+  const interaction = dialog.querySelector(".hall-interaction");
   const detail = dialog.querySelector(".hall-detail");
   const tabs = dialog.querySelector(".hall-tabs");
   const status = dialog.querySelector(".hall-status");
   const close = dialog.querySelector(".hall-close");
-  let data = { rooms: [], people: [], chat: [], eventActive: false };
+  let data = { rooms: [], people: [], peopleRows: [], chat: [], eventActive: false };
   let selected = { kind: "rooms" };
   let renderer = null;
   let trigger = null;
   let session = 0;
-  let markerKey = "";
+  let unlockedAt = -Infinity;
   let joining = false;
 
   const el = (tag, value, className = "") => {
@@ -37,7 +39,7 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
     return element;
   }
 
-  function renderPanel({ focus = false } = {}) {
+  function renderPanel() {
     if (!dialog.open) return;
     const focusKey = document.activeElement?.dataset.hallFocus;
     const activeRoom = data.rooms.find(room => room.id === selected.id);
@@ -54,7 +56,7 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       for (const seat of SEATS) {
         const state = room.seats[seat];
         const name = state === "empty" ? t("空席") : state === "ai" ? "AI" : room.names[seat];
-        const item = button(`${seat} · ${name}`, () => activate({ kind: "seat", id: room.id, seat }), "hall-control hall-seat");
+        const item = button(`${seat} · ${name}`, () => join(room.id, seat), "hall-control hall-seat");
         item.dataset.hallFocus = "seat-" + seat;
         item.disabled = started || state !== "empty";
         seats.append(item);
@@ -98,50 +100,73 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
         .find(element => element.dataset.hallFocus === focusKey && !element.disabled);
       replacement?.focus({ preventScroll: true });
     }
-    if (focus && stage.clientWidth <= 700) detail.scrollIntoView({ block: "nearest" });
-    updateMarkers();
+    updateScene();
   }
 
-  function updateMarkers() {
+  function updateScene() {
     if (!renderer) return;
-    const tableMarkers = data.rooms.map(room => [room.id, t(room.name), { kind: "table", id: room.id }]);
-    const markers = [...WALLS.map(([kind, name]) => [kind, t(name), { kind }]), ...tableMarkers];
-    const nextKey = JSON.stringify(markers);
-    if (nextKey !== markerKey) {
-      markerKey = nextKey;
-      labels.replaceChildren(...markers.map(([key, name, target]) => {
-        const item = button(name, () => activate(target), "hall-marker");
-        item.dataset.anchor = key;
-        item.title = name;
-        return item;
-      }));
-    }
-    const anchored = Array.from(labels.children, item => {
-      const key = item.dataset.anchor;
-      item.setAttribute("aria-pressed", String(key === (selected.id || selected.kind)));
-      return [key, item];
+    renderer.setRooms(data.rooms.map(room => ({ ...room, title: t(room.name) })), {
+      label: Object.fromEntries(WALLS.map(([kind, text]) => [kind, t(text)])),
+      players: data.peopleRows,
+      noPlayers: t("現在、このサイトにいる人はいません。"),
+      nextPage: t("Eで次のページ"),
+      read: t("Eで開く"),
+      event: [
+        ...(data.eventActive ? [t("そろうごいた会を開催中です")] : []),
+        t("みんなの棋譜"), t("Discordを見る"),
+      ],
+      chat: data.chat.slice(-5).map(item => [item.name, item.text]),
     });
-    renderer.setRooms(data.rooms, anchored);
   }
 
   function activate(target) {
     if (!dialog.open || joining) return;
-    if (target.kind === "seat") {
-      const room = data.rooms.find(item => item.id === target.id);
-      if (!room) return;
-      if (!room.started && room.seats[target.seat] === "empty") {
-        if (renderer) renderer.approach(target.id + target.seat, () => join(target.id, target.seat));
-        else void join(target.id, target.seat);
-        return;
-      }
-      target = { kind: "table", id: target.id };
-    }
     selected = target;
-    if (renderer) {
-      if (target.kind === "rooms") renderer.stopWalking();
-      else renderer.approach(target.id || target.kind);
+    renderPanel();
+  }
+
+  function targetedAction(target) {
+    if (!target) return null;
+    if (target.kind === "players") {
+      return renderer?.playerPages > 1 ? { hint: t("Eで次のページ") } : null;
     }
-    renderPanel({ focus: true });
+    if (target.kind === "bulletin" || target.kind === "chat") {
+      return { hint: t("Eで開く"), run: () => {
+        renderer?.unlock();
+        activate(target);
+        tabs.querySelector('[aria-pressed="true"]')?.focus();
+      } };
+    }
+    const room = data.rooms.find(item => item.id === target.id);
+    if (!room) return null;
+    const title = t(room.name);
+    if (target.kind === "table" || room.started) {
+      return { hint: `${t("Eで観戦")} · ${title}`, run: () => join(room.id) };
+    }
+    if (room.seats[target.seat] === "empty") {
+      return { hint: `${t("Eで着席")} · ${title} ${target.seat}`, run: () => join(room.id, target.seat) };
+    }
+    return null;
+  }
+
+  function showAim(target) {
+    const hint = targetedAction(target)?.hint || "";
+    if (interaction.textContent !== hint) interaction.textContent = hint;
+    if (interaction.hidden !== !hint) interaction.hidden = !hint;
+  }
+
+  function showLock(locked) {
+    if (!locked) unlockedAt = performance.now();
+    lockButton.hidden = locked;
+    reticle.hidden = !locked;
+    if (locked) status.hidden = true;
+    else showAim(null);
+  }
+
+  function showLockError() {
+    if (!dialog.open) return;
+    status.textContent = t("マウス操作を開始できませんでした。会場をもう一度クリックしてください。");
+    status.hidden = false;
   }
 
   async function join(roomId, seat = "") {
@@ -174,16 +199,22 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
     }
     const canvas = stage.querySelector("canvas");
     canvas.replaceWith(canvas.cloneNode(false));
-    labels.replaceChildren();
-    markerKey = "";
+    lockButton.hidden = true;
+    reticle.hidden = true;
+    showAim(null);
     dialog.close();
     if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
   }
 
   close.addEventListener("click", closeHall);
+  lockButton.addEventListener("click", () => renderer?.lock());
+  matchMedia("(hover: hover) and (pointer: fine)").addEventListener("change", event => {
+    if (!event.matches) closeHall();
+  });
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
-    closeHall();
+    if (renderer?.locked) renderer.unlock();
+    else if (performance.now() - unlockedAt > 300) closeHall();
   });
 
   return {
@@ -192,17 +223,25 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       const token = ++session;
       trigger = buttonElement;
       selected = { kind: "rooms" };
+      unlockedAt = -Infinity;
       stage.hidden = false;
+      lockButton.textContent = t("会場をクリックして操作を開始");
       status.textContent = t("3D会場を読み込んでいます…");
       status.hidden = false;
       dialog.showModal();
       stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
       renderPanel();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210thirdperson");
         if (!dialog.open || session !== token) return;
-        renderer = new HallScene(stage.querySelector("canvas"), activate);
-        updateMarkers();
+        renderer = new HallScene(stage.querySelector("canvas"), {
+          onActivate: target => targetedAction(target)?.run?.(),
+          onAim: showAim,
+          onLockChange: showLock,
+          onLockError: showLockError,
+        });
+        updateScene();
+        lockButton.hidden = false;
         status.hidden = true;
       } catch (error) {
         if (!dialog.open || session !== token) return;
@@ -218,12 +257,17 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       const roomsChanged = JSON.stringify(next.rooms) !== JSON.stringify(data.rooms);
       const wallChanged = selected.kind === "players" || selected.kind === "chat"
         || (selected.kind === "bulletin" && data.eventActive !== next.eventActive);
+      const signsChanged = data.eventActive !== next.eventActive
+        || JSON.stringify(data.peopleRows) !== JSON.stringify(next.peopleRows)
+        || JSON.stringify(data.chat) !== JSON.stringify(next.chat);
       data = next;
       if (dialog.open && (roomsChanged || wallChanged)) renderPanel();
+      else if (dialog.open && signsChanged) updateScene();
     },
     translate() {
       if (!dialog.open) return;
       stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
+      lockButton.textContent = t("会場をクリックして操作を開始");
       renderPanel();
     },
   };
