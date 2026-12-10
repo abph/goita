@@ -1,9 +1,9 @@
 const WALLS = [
-  ["bulletin", "掲示板"], ["players", "プレイヤーリスト"], ["chat", "チャット"],
+  ["bulletin", "掲示板"], ["players", "プレイヤーリスト"],
 ];
 const SEATS = ["A", "B", "C", "D"];
 
-export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDiscord, openChat, peopleFragment }) {
+export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDiscord, peopleFragment, refreshBoards, ads }) {
   const stage = dialog.querySelector(".hall-stage");
   const lockButton = dialog.querySelector(".hall-lock");
   const reticle = dialog.querySelector(".hall-reticle");
@@ -12,13 +12,18 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
   const tabs = dialog.querySelector(".hall-tabs");
   const status = dialog.querySelector(".hall-status");
   const close = dialog.querySelector(".hall-close");
-  let data = { rooms: [], people: [], peopleRows: [], chat: [], eventActive: false };
+  let data = { rooms: [], people: [], peopleRows: [], boards: [], eventActive: false };
   let selected = { kind: "rooms" };
   let renderer = null;
   let trigger = null;
   let session = 0;
   let unlockedAt = -Infinity;
   let joining = false;
+  let boardTimer = 0;
+  let adTimer = 0;
+  let adRequest = null;
+  let wallAd = null;
+  const viewedAds = new Set();
 
   const el = (tag, value, className = "") => {
     const element = document.createElement(tag);
@@ -68,17 +73,6 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       const players = el("div", "", "hall-people");
       players.append(peopleFragment(data.people));
       detail.replaceChildren(el("h3", t("プレイヤーリスト")), players);
-    } else if (selected.kind === "chat") {
-      const list = el("ul", "", "hall-chat-list");
-      for (const item of data.chat) {
-        if (!item.text) continue;
-        const row = el("li", "");
-        row.append(el("strong", item.name + " "), document.createTextNode(item.text));
-        list.append(row);
-      }
-      if (!list.childElementCount) list.append(el("li", t("表示できるメッセージはありません。")));
-      detail.replaceChildren(el("h3", t("チャット")), list,
-        button(t("チャットを開く"), () => leaveWith(openChat)));
     } else if (selected.kind === "bulletin") {
       const options = el("div", "", "hall-controls");
       options.append(button(t("みんなの棋譜"), () => leaveWith(openKifu)),
@@ -111,12 +105,31 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       noPlayers: t("現在、このサイトにいる人はいません。"),
       nextPage: t("Eで次のページ"),
       read: t("Eで開く"),
+      adLabel: t("広告"),
+      adOpen: t("Eで広告を見る"),
       event: [
         ...(data.eventActive ? [t("そろうごいた会を開催中です")] : []),
         t("みんなの棋譜"), t("Discordを見る"),
       ],
-      chat: data.chat.slice(-5).map(item => [item.name, item.text]),
-    });
+      ad: wallAd,
+    }, data.boards);
+  }
+
+  async function refreshAd() {
+    if (!ads || adRequest || document.hidden) return;
+    const request = new AbortController();
+    adRequest = request;
+    try {
+      const next = await ads.load(viewedAds, request.signal);
+      if (!request.signal.aborted) wallAd = next;
+    } catch {
+      if (!request.signal.aborted) wallAd = null;
+    } finally {
+      if (adRequest === request) {
+        adRequest = null;
+        updateScene();
+      }
+    }
   }
 
   function activate(target) {
@@ -130,11 +143,18 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
     if (target.kind === "players") {
       return renderer?.playerPages > 1 ? { hint: t("Eで次のページ") } : null;
     }
-    if (target.kind === "bulletin" || target.kind === "chat") {
+    if (target.kind === "bulletin") {
       return { hint: t("Eで開く"), run: () => {
         renderer?.unlock();
         activate(target);
         tabs.querySelector('[aria-pressed="true"]')?.focus();
+      } };
+    }
+    if (target.kind === "ad") {
+      if (!wallAd?.url) return null;
+      return { hint: t("Eで広告を見る"), run: () => {
+        renderer?.unlock();
+        ads.open(wallAd);
       } };
     }
     const room = data.rooms.find(item => item.id === target.id);
@@ -150,6 +170,10 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
   }
 
   function showAim(target) {
+    if (target?.kind === "ad" && wallAd && !viewedAds.has(wallAd.id) && !document.hidden) {
+      viewedAds.add(wallAd.id);
+      ads.view(wallAd);
+    }
     const hint = targetedAction(target)?.hint || "";
     if (interaction.textContent !== hint) interaction.textContent = hint;
     if (interaction.hidden !== !hint) interaction.hidden = !hint;
@@ -193,6 +217,12 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
   function closeHall() {
     if (!dialog.open) return;
     session++;
+    clearInterval(boardTimer);
+    clearInterval(adTimer);
+    adRequest?.abort();
+    adRequest = null;
+    wallAd = null;
+    viewedAds.clear();
     if (renderer) {
       renderer.destroy();
       renderer = null;
@@ -232,7 +262,7 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
       stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
       renderPanel();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210thirdperson");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210live");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),
@@ -243,6 +273,13 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
         updateScene();
         lockButton.hidden = false;
         status.hidden = true;
+        if (!data.eventActive) void refreshBoards();
+        boardTimer = setInterval(() => {
+          // Gathering tables already arrive via the lobby's live updates.
+          if (!document.hidden && !data.eventActive && data.rooms.some(room => room.started)) void refreshBoards();
+        }, 2500);
+        void refreshAd();
+        adTimer = setInterval(refreshAd, 60000);
       } catch (error) {
         if (!dialog.open || session !== token) return;
         renderer?.destroy();
@@ -255,14 +292,15 @@ export function createLobbyHall(dialog, { translate: t, enter, openKifu, openDis
     close: closeHall,
     update(next) {
       const roomsChanged = JSON.stringify(next.rooms) !== JSON.stringify(data.rooms);
-      const wallChanged = selected.kind === "players" || selected.kind === "chat"
+      const wallChanged = selected.kind === "players"
         || (selected.kind === "bulletin" && data.eventActive !== next.eventActive);
       const signsChanged = data.eventActive !== next.eventActive
-        || JSON.stringify(data.peopleRows) !== JSON.stringify(next.peopleRows)
-        || JSON.stringify(data.chat) !== JSON.stringify(next.chat);
+        || JSON.stringify(data.peopleRows) !== JSON.stringify(next.peopleRows);
+      const boardsChanged = JSON.stringify(data.boards) !== JSON.stringify(next.boards);
       data = next;
       if (dialog.open && (roomsChanged || wallChanged)) renderPanel();
       else if (dialog.open && signsChanged) updateScene();
+      else if (dialog.open && boardsChanged) renderer?.setBoards(data.boards);
     },
     translate() {
       if (!dialog.open) return;

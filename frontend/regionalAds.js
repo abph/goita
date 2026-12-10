@@ -370,5 +370,37 @@
     });
   });
 
-  window.goitaRegionalAds = Object.freeze({sync});
+  const wall = Object.freeze({
+    async load(previouslySeen, signal) {
+      const surface = "public_room";
+      try {
+        if (sessionStorage.getItem(`goitaRegionalAdDismissed:${surface}`)) return null;
+      } catch (_error) {}
+      const response = await fetch(`/api/regional-ad?surface=${surface}`, {
+        credentials: "same-origin", cache: "no-store", signal,
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      const received = Array.isArray(data.ads) ? data.ads : (data.ad ? [data.ad] : []);
+      return received.find(ad => ad?.id && ad.title && ad.message
+        && (previouslySeen.has(ad.id) || hasExposureCapacity(ad.id))) || null;
+    },
+    view(ad) {
+      const surface = "public_room";
+      const exposure = reserveExposure(ad.id, surface);
+      if (exposure.allowed) recordMetric(ad.id, "impression", surface, false, {
+        viewer_measurement: true,
+        viewer_first: exposure.viewerFirst,
+        surface_viewer_first: exposure.surfaceViewerFirst,
+      });
+    },
+    open(ad) {
+      let url;
+      try { url = new URL(ad.url); } catch (_error) { return; }
+      if (!["https:", "http:"].includes(url.protocol)) return;
+      recordMetric(ad.id, "click", "public_room", true);
+      window.open(url.href, "_blank", "noopener,noreferrer");
+    },
+  });
+  window.goitaRegionalAds = Object.freeze({sync, wall});
 })();

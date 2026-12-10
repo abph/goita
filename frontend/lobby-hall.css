@@ -102,8 +102,6 @@
 .hall-seat { min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .hall-room-list { display: grid; gap: 5px; }
 .hall-room-list button { text-align: left; overflow-wrap: anywhere; }
-.hall-chat-list { padding: 0; margin: 0 0 8px; list-style: none; overflow-wrap: anywhere; }
-.hall-chat-list li { padding: 5px 0; border-bottom: 1px solid #dce4e0; font-size: 12px; }
 .hall-stage[hidden] + .hall-side { grid-column: 1 / -1; }
 @media (max-width: 700px) {
   .hall-layout { grid-template-columns: minmax(0, 1fr); }

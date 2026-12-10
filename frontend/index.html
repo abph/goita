@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=5" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210thirdperson" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210live" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -7590,12 +7590,12 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261210thirdperson"></script>
-<script src="/static/i18n.js?v=20261210thirdperson"></script>
+<script src="/static/i18n-en.js?v=20261210live"></script>
+<script src="/static/i18n.js?v=20261210live"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
-<script src="/static/regionalAds.js?v=20261206priority"></script>
+<script src="/static/regionalAds.js?v=20261210hall-ad"></script>
 <script src="/static/soloDiscord.js?v=20261020a"></script>
 <script src="/static/survey.js?v=20260919a"></script>
 <script type="module">
@@ -12191,11 +12191,9 @@ function syncLobbyHall() {
             person.name_is_default ? uiText(person.name || "ゲスト") : String(person.name || "ゲスト"),
             formatLobbyPersonLocation(person),
         ]),
-        chat: lobbyChatMessages.filter(item => !item.local_notice && item.origin !== "room")
-            .slice(-12).map(item => ({
-                name: localizedChatSender(item, "lobby"),
-                text: shouldTranslateChatItem(item) ? uiText(item.message) : String(item.message || ""),
-            })),
+        boards: latestGatheringEvent?.enabled
+            ? buildGatheringLobbyTableSnapshots(latestGatheringEvent)
+            : lobbyPublicPixelSnapshots,
     });
 }
 
@@ -12209,7 +12207,7 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210thirdperson");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210live");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
@@ -12226,7 +12224,8 @@ async function openLobbyHall(button) {
                     },
                     openKifu: () => document.getElementById("openPublicKifuList").click(),
                     openDiscord: openDiscordCommunity,
-                    openChat: () => toggleLobbyChatPanel(true),
+                    refreshBoards: refreshLobbyPublicPixelBoards,
+                    ads: window.goitaRegionalAds?.wall,
                 });
             }
         }
@@ -17871,7 +17870,9 @@ async function refreshLobbyPublicPixelBoards(force = false) {
     renderLobbyPublicPixelBoards();
     return;
   }
-  if(!lobbyPublicPixelEnabled) {
+  const hall = document.getElementById("lobbyHall");
+  const hallViewing = hall?.open && !hall.querySelector(".hall-stage").hidden && !document.hidden;
+  if(!lobbyPublicPixelEnabled && !hallViewing) {
     renderLobbyPublicPixelBoards();
     return;
   }
@@ -17893,6 +17894,7 @@ async function refreshLobbyPublicPixelBoards(force = false) {
     lobbyPublicPixelSnapshots = (data.tables || []).map(buildMeetingPublicTableSnapshot);
     lobbyPublicPixelLastRefreshAt = Date.now();
     renderLobbyPublicPixelBoards();
+    syncLobbyHall();
   } catch(error) {
     console.warn("Lobby public-room boards could not be refreshed.", error);
   } finally {

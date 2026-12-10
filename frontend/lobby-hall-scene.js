@@ -4,7 +4,13 @@ const SEATS = [
   ["A", 0, 1.35, 0], ["B", 1.52, 0, Math.PI / 2],
   ["C", 0, -1.35, Math.PI], ["D", -1.52, 0, -Math.PI / 2],
 ];
-const WALL_MARKERS = [["players", -4.7], ["bulletin", 0], ["chat", 4.7]];
+const ROOM_HALF_WIDTH = 6.15;
+const BOARD_WIDTH = 1.62;
+const EYE_HEIGHT = 2.02;
+const AD_COLORS = {
+  standard: "#fffaf0", blue: "#eef6ff", green: "#eef9f1", orange: "#fff3e5",
+  pink: "#fff0f4", gray: "#f3f5f7",
+};
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 const ROWS_PER_PAGE = 7;
 
@@ -32,7 +38,7 @@ export class HallScene {
     this.raycaster = new THREE.Raycaster();
     this.keys = new Set();
     this.yaw = Math.PI;
-    this.pitch = -0.12;
+    this.pitch = -0.16;
     this.locked = false;
     this.playerPage = 0;
     this.frame = 0;
@@ -54,9 +60,10 @@ export class HallScene {
     this.observer.observe(canvas);
   }
 
-  setRooms(rooms, panels) {
+  setRooms(rooms, panels, snapshots) {
     const roomKey = rooms.map(room => room.id).join("|");
-    if (this.roomKey !== roomKey) {
+    const layoutChanged = this.roomKey !== roomKey;
+    if (layoutChanged) {
       this.disposeModels();
       this.roomKey = roomKey;
       this.build(rooms);
@@ -68,11 +75,16 @@ export class HallScene {
       table.board.material = room.started ? this.materials.liveBoard : this.materials.board;
       this.paintSign(table.sign, room.title, [], "", true);
       for (const [seat] of SEATS) {
-        table.seats.get(seat).material = room.seats[seat] === "empty"
-          ? this.materials.free : this.materials.occupied;
+        const chair = table.seats.get(seat);
+        const status = room.seats[seat];
+        chair.cushion.material = status === "empty" ? this.materials.free : this.materials.occupied;
+        chair.player.visible = status !== "empty";
+        chair.body.material = status === "ai" ? this.materials.aiSuit : this.materials.playerSuit;
       }
     }
-    this.resize();
+    this.setBoards(snapshots, false);
+    if (layoutChanged) this.resize();
+    else this.draw();
   }
 
   build(rooms) {
@@ -87,49 +99,69 @@ export class HallScene {
       ceiling: 0xe3e2d9, light: 0xfffaf1,
       glass: 0x99bdcb, blind: 0xe3d9c3, table: 0xcbd2cf, leg: 0x647273,
       free: 0xc6a467, occupied: 0x61787b, board: 0xbe8e56, liveBoard: 0xd6a059,
-      boardCenter: 0xf4dcaa, panel: 0x3e6269, whiteboard: 0xf8f8eb,
+      boardCenter: 0xf4dcaa, panel: 0x3e6269, whiteboard: 0xf8f8eb, door: 0x907755,
       mat: 0x72837f, suit: 0x205565, shoes: 0x3c3630, face: 0xf1c095, hair: 0x3a3128,
+      playerSuit: 0x784c37, aiSuit: 0x506785, tile: 0xf1c688, tileBack: 0xe0b87b,
+      tileCurrent: 0xffe195, turn: 0x31a398, seatedFace: 0xf1c095, seatedHair: 0x3a3128,
     };
     this.materials = Object.fromEntries(Object.entries(palette).map(
       ([name, color]) => [name, new THREE.MeshStandardMaterial({ color, roughness: 0.84 })],
     ));
     this.materials.ceiling.emissive.set(0x78756b);
     this.materials.light.emissive.set(0xa9a396);
-    this.depth = Math.max(13, Math.ceil(rooms.length / 2) * 4.5 + 3);
+    this.depth = Math.max(18.8, Math.ceil(rooms.length / 2) * 5.6 + 7.6);
     this.tables = new Map();
     this.targets = [];
     this.obstacles = [];
     this.panels = new Map();
     this.signs = [];
+    this.tileFaces = new Map();
+    this.pieceAnimations = new Map();
+    this.tileGeometry = new THREE.BoxGeometry(0.158, 0.048, 0.168);
+    this.faceGeometry = new THREE.PlaneGeometry(0.158, 0.168);
+    this.turnGeometry = new THREE.RingGeometry(0.32, 0.39, 24);
     const back = -this.depth / 2;
-    this.box(this.scene, [15.8, 0.16, this.depth], [0, -0.081, 0], "floor");
-    for (let x = -6; x <= 6; x += 2) {
+    const width = ROOM_HALF_WIDTH * 2;
+    this.box(this.scene, [width, 0.16, this.depth], [0, -0.081, 0], "floor");
+    for (let x = -4; x <= 4; x += 2) {
       this.box(this.scene, [0.018, 0.008, this.depth], [x, 0.003, 0], "seam");
     }
-    this.box(this.scene, [15.8, 3.2, 0.22], [0, 1.6, back], "wall");
-    for (const x of [-7.9, 7.9]) {
+    for (const z of [back, -back]) {
+      this.box(this.scene, [width, 3.2, 0.22], [0, 1.6, z], "wall");
+    }
+    for (const x of [-ROOM_HALF_WIDTH, ROOM_HALF_WIDTH]) {
       this.box(this.scene, [0.18, 3.2, this.depth], [x, 1.6, 0], "wall");
     }
-    this.box(this.scene, [15.8, 0.16, this.depth + 0.9], [0, 3.26, 0.45], "ceiling");
-    for (const x of [-4, 0, 4]) {
+    this.box(this.scene, [width, 0.16, this.depth], [0, 3.26, 0], "ceiling");
+    for (const x of [-3.6, 0, 3.6]) {
       this.box(this.scene, [0.21, 0.07, this.depth - 1.6], [x, 3.14, 0], "light");
     }
-    for (const x of [-5.2, 0, 5.2]) {
-      this.box(this.scene, [4.6, 1.65, 0.12], [x, 2.19, back + 0.16], "frame");
-      this.box(this.scene, [4.35, 1.42, 0.14], [x, 2.19, back + 0.23], "glass");
+    this.box(this.scene, [1.68, 2.55, 0.15], [0, 1.275, -back - 0.14], "frame");
+    this.box(this.scene, [1.47, 2.38, 0.12], [0, 1.19, -back - 0.22], "door");
+    this.box(this.scene, [0.08, 0.18, 0.09], [0.52, 1.03, -back - 0.30], "leg");
+    this.box(this.scene, [0.17, 0.045, 0.10], [0.46, 1.04, -back - 0.36], "frame");
+    for (const x of [-4.02, 0, 4.02]) {
+      this.box(this.scene, [3.75, 1.65, 0.12], [x, 2.19, back + 0.16], "frame");
+      this.box(this.scene, [3.53, 1.42, 0.14], [x, 2.19, back + 0.23], "glass");
       for (let slat = 0; slat < 4; slat++) {
-        this.box(this.scene, [4.34, 0.12, 0.18], [x, 2.86 - slat * 0.17, back + 0.31], "blind");
+        this.box(this.scene, [3.52, 0.12, 0.18], [x, 2.86 - slat * 0.17, back + 0.31], "blind");
       }
     }
-    for (const [kind, x] of WALL_MARKERS) {
-      const board = this.box(this.scene, [3.58, 2.36, 0.14], [x, 1.55, back + 0.43],
-        kind === "bulletin" ? "whiteboard" : "panel");
-      this.bind(board, { kind });
-      this.panels.set(kind, this.sign([x, 1.55, back + 0.51], [3.45, 2.24], false));
+    const wallPanels = [
+      ["players", [0, 1.55, back + 0.51], 0],
+      ["bulletin", [-ROOM_HALF_WIDTH + 0.13, 1.60, back + 3.4], Math.PI / 2],
+      ["ad", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 3.0], -Math.PI / 2],
+    ];
+    for (const [kind, position, rotation] of wallPanels) {
+      const sign = this.sign(position, [3.45, 2.24], false);
+      sign.mesh.rotation.y = rotation;
+      this.bind(sign.mesh, { kind });
+      this.panels.set(kind, sign);
     }
     this.box(this.scene, [2.6, 0.028, 1.2], [0, 0.012, this.depth / 2 - 0.65], "mat");
 
-    rooms.forEach((room, index) => this.table(room.id, index % 2 ? 3.55 : -3.55, back + 3.55 + 4.5 * Math.floor(index / 2)));
+    rooms.forEach((room, index) => this.table(room.id, index % 2 ? 3.02 : -3.02,
+      back + 4.55 + 5.6 * Math.floor(index / 2)));
     this.avatar = new THREE.Group();
     this.box(this.avatar, [0.40, 0.45, 0.27], [0, 0.57, 0], "suit");
     this.box(this.avatar, [0.31, 0.32, 0.28], [0, 0.95, 0], "face");
@@ -138,7 +170,7 @@ export class HallScene {
     this.legs = [-0.10, 0.10].map(x => this.box(this.avatar, [0.14, 0.35, 0.18], [x, 0.18, 0], "shoes"));
     this.avatarMaterials = [this.materials.suit, this.materials.face, this.materials.hair, this.materials.shoes];
     for (const material of this.avatarMaterials) material.transparent = true;
-    this.avatar.position.set(0, 0, this.depth / 2 - 0.95);
+    this.avatar.position.set(0, 0, this.depth / 2 - 2.04);
     this.avatar.rotation.y = this.yaw;
     this.scene.add(this.avatar);
   }
@@ -163,13 +195,17 @@ export class HallScene {
     for (const dx of [-1.03, 1.03]) for (const dz of [-0.69, 0.69]) {
       this.box(this.scene, [0.09, 0.84, 0.09], [x + dx, 0.42, z + dz], "leg");
     }
-    const board = this.box(this.scene, [1.26, 0.14, 1.26], [x, 1.02, z], "board");
+    const board = this.box(this.scene, [BOARD_WIDTH, 0.14, BOARD_WIDTH], [x, 1.02, z], "board");
     const center = this.box(this.scene, [0.54, 0.01, 0.54], [x, 1.096, z], "boardCenter");
     this.bind(board, tableTarget);
     this.bind(center, tableTarget);
     this.obstacles.push([x, z, 1.45, 1.12]);
-    const sign = this.sign([x, 1.48, z], [1.85, 0.32], true);
+    const sign = this.sign([x, 1.83, z], [1.85, 0.32], true);
     this.bind(sign.mesh, tableTarget);
+    const score = this.sign([x, 1.48, z], [1.43, 0.25], true);
+    const tiles = new THREE.Group();
+    tiles.position.set(x, 1.105, z);
+    this.scene.add(tiles);
     const seats = new Map();
     for (const [seat, dx, dz, rotation] of SEATS) {
       const chair = new THREE.Group();
@@ -184,10 +220,103 @@ export class HallScene {
       const target = { kind: "seat", id, seat };
       this.bind(cushion, target);
       this.bind(back, target);
-      seats.set(seat, cushion);
+      const player = new THREE.Group();
+      const body = this.box(player, [0.35, 0.47, 0.24], [0, 0.74, -0.04], "playerSuit");
+      this.box(player, [0.26, 0.28, 0.24], [0, 1.11, -0.1], "seatedFace");
+      this.box(player, [0.28, 0.10, 0.26], [0, 1.27, -0.1], "seatedHair");
+      const turn = new THREE.Mesh(this.turnGeometry, this.materials.turn);
+      turn.rotation.x = -Math.PI / 2;
+      turn.position.y = 0.024;
+      turn.visible = false;
+      chair.add(player, turn);
+      seats.set(seat, { cushion, player, body, turn });
       this.obstacles.push([x + dx, z + dz, 0.43, 0.43]);
     }
-    this.tables.set(id, { board, seats, sign });
+    this.tables.set(id, { board, seats, sign, score, tiles, pieces: new Map(), round: null });
+  }
+
+  tileFace(label, current) {
+    const key = `${label}:${current}`;
+    if (this.tileFaces.has(key)) return this.tileFaces.get(key);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext("2d");
+    context.fillStyle = current ? "#ffe195" : "#f1c688";
+    context.fillRect(0, 0, 128, 128);
+    if (current) {
+      context.strokeStyle = "#8b441e";
+      context.lineWidth = 10;
+      context.strokeRect(5, 5, 118, 118);
+    }
+    context.fillStyle = "#2e2114";
+    context.font = "700 91px serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(label, 64, 67);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const face = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+    this.tileFaces.set(key, face);
+    return face;
+  }
+
+  setBoards(snapshots, redraw = true) {
+    const byId = new Map((snapshots || []).map(snapshot => [snapshot.roomId, snapshot]));
+    for (const [id, table] of this.tables) {
+      const snapshot = byId.get(id);
+      const round = snapshot?.isStarted ? snapshot.round : null;
+      const pieces = round === null ? [] : snapshot.pieces;
+      const key = JSON.stringify([round, snapshot?.turn, snapshot?.finished, snapshot?.scores, pieces]);
+      if (key === table.boardKey) continue;
+      const hadBoard = table.boardKey !== undefined;
+      table.boardKey = key;
+      const wanted = new Set(pieces.map(piece => piece.key));
+      for (const [id, model] of table.pieces) {
+        if (round !== table.round || !wanted.has(id)) {
+          table.tiles.remove(model.root);
+          this.pieceAnimations.delete(model.root);
+          table.pieces.delete(id);
+        }
+      }
+      for (const piece of pieces) {
+        let model = table.pieces.get(piece.key);
+        if (!model) {
+          const root = new THREE.Group();
+          const step = BOARD_WIDTH / 8;
+          root.position.set((piece.col - 4.5) * step, 0, (piece.row - 4.5) * step);
+          root.rotation.y = SEATS.find(([seat]) => seat === piece.phys)?.[3] || 0;
+          const tile = new THREE.Mesh(this.tileGeometry, this.materials.tile);
+          tile.position.y = 0.024;
+          root.add(tile);
+          const face = new THREE.Mesh(this.faceGeometry, this.materials.tile);
+          face.position.y = 0.049;
+          face.rotation.x = -Math.PI / 2;
+          root.add(face);
+          model = { root, tile, face };
+          table.tiles.add(root);
+          table.pieces.set(piece.key, model);
+          if (hadBoard && !this.reduceMotion) {
+            root.position.y = 0.26;
+            this.pieceAnimations.set(root, performance.now());
+          }
+        }
+        const current = piece.current && !piece.hidden;
+        model.tile.material = piece.hidden ? this.materials.tileBack
+          : current ? this.materials.tileCurrent : this.materials.tile;
+        model.face.visible = !piece.hidden;
+        if (model.face.visible) model.face.material = this.tileFace(piece.label, current);
+      }
+      for (const [seat, chair] of table.seats) {
+        chair.turn.visible = round !== null && !snapshot.finished && snapshot.turn === seat;
+      }
+      table.round = round;
+      table.score.mesh.visible = round !== null;
+      if (table.score.mesh.visible) {
+        this.paintSign(table.score, `AC ${snapshot.scores.AC}  /  BD ${snapshot.scores.BD}`, [], "", true);
+      }
+    }
+    if (this.pieceAnimations.size) this.scheduleFrame();
+    if (redraw) this.draw();
   }
 
   sign(position, [width, height], floating) {
@@ -243,7 +372,7 @@ export class HallScene {
   }
 
   paintPanels() {
-    const { players, bulletin, chat, label, event, noPlayers, nextPage, read } = this.panelData;
+    const { players, label, event, noPlayers, nextPage, read, ad, adLabel, adOpen } = this.panelData;
     this.playerPages = Math.max(1, Math.ceil(players.length / ROWS_PER_PAGE));
     this.playerPage = Math.min(this.playerPage, this.playerPages - 1);
     const first = this.playerPage * ROWS_PER_PAGE;
@@ -251,7 +380,48 @@ export class HallScene {
       players.length ? players.slice(first, first + ROWS_PER_PAGE) : [[noPlayers, ""]],
       this.playerPages > 1 ? `${this.playerPage + 1}/${this.playerPages}   ${nextPage}` : "");
     this.paintSign(this.panels.get("bulletin"), label.bulletin, event.map(text => [text, ""]), read);
-    this.paintSign(this.panels.get("chat"), label.chat, chat, read);
+    this.paintAd(this.panels.get("ad"), ad, adLabel, adOpen);
+  }
+
+  paintAd(sign, ad, label, open) {
+    sign.mesh.visible = !!ad;
+    if (!ad) return;
+    const key = JSON.stringify([ad, label, open]);
+    if (sign.key === key) return;
+    sign.key = key;
+    const context = sign.canvas.getContext("2d");
+    const { width, height } = sign.canvas;
+    context.fillStyle = AD_COLORS[ad.background_theme] || AD_COLORS.standard;
+    context.fillRect(0, 0, width, height);
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.fillStyle = "#574939";
+    context.font = "600 33px system-ui, sans-serif";
+    signText(context, label, 40, 55, width - 80);
+    context.fillStyle = "#2e261c";
+    context.font = "700 57px system-ui, sans-serif";
+    signText(context, ad.title, 40, 130, width - 80);
+    context.font = "38px system-ui, sans-serif";
+    const lines = [];
+    for (const paragraph of ad.message.split(/\r?\n/)) {
+      let line = "";
+      for (const character of paragraph) {
+        if (context.measureText(line + character).width > width - 80 && line) {
+          lines.push(line);
+          line = "";
+        }
+        line += character;
+      }
+      lines.push(line);
+    }
+    lines.slice(0, 9).forEach((line, i) => {
+      signText(context, i === 8 && lines.length > 9 ? line + "…" : line, 40, 202 + i * 43, width - 80);
+    });
+    if (ad.url) {
+      context.font = "700 38px system-ui, sans-serif";
+      signText(context, open, 40, 602, width - 80);
+    }
+    sign.texture.needsUpdate = true;
   }
 
   resize() {
@@ -324,7 +494,7 @@ export class HallScene {
   }
 
   canMoveTo(x, z) {
-    return Math.abs(x) <= 7.55 && Math.abs(z) <= this.depth / 2 - 0.34
+    return Math.abs(x) <= ROOM_HALF_WIDTH - 0.32 && Math.abs(z) <= this.depth / 2 - 0.34
       && !this.obstacles.some(([ox, oz, w, h]) => Math.abs(x - ox) < w && Math.abs(z - oz) < h);
   }
 
@@ -356,6 +526,12 @@ export class HallScene {
     this.legs.forEach((leg, i) => {
       leg.rotation.x = moving && !this.reduceMotion ? Math.sin(time / 77 + i * Math.PI) * 0.52 : 0;
     });
+    for (const [piece, started] of this.pieceAnimations) {
+      const progress = THREE.MathUtils.clamp((time - started) / 210, 0, 1);
+      piece.position.y = 0.26 * (1 - progress) ** 2;
+      if (progress === 1) this.pieceAnimations.delete(piece);
+    }
+    if (this.pieceAnimations.size) this.scheduleFrame();
     this.draw();
   }
 
@@ -363,7 +539,7 @@ export class HallScene {
     // The reticle tests line of sight from the camera, but reach is measured
     // from the avatar, so the camera cannot interact through a distant aisle.
     this.raycaster.setFromCamera({ x: 0, y: 0 }, this.camera);
-    const hit = this.raycaster.intersectObjects(this.targets, false)[0];
+    const hit = this.raycaster.intersectObjects(this.targets, false).find(({ object }) => object.visible);
     const at = this.avatar.position;
     if (!hit || hit.distance > 4.7 || Math.hypot(hit.point.x - at.x, hit.point.z - at.z) > 2.35) return null;
     return hit.object.userData.target;
@@ -376,8 +552,9 @@ export class HallScene {
     const { clamp } = THREE.MathUtils;
     // Keep the shoulder camera inside the side and rear walls at room edges.
     const camera = this.camera.position;
-    camera.set(clamp(position.x - sin * 1.83 - cos * 0.50, -7.68, 7.68), 1.70,
-      clamp(position.z - cos * 1.83 + sin * 0.50, -this.depth / 2 + 0.23, this.depth / 2 + 0.8));
+    const xLimit = ROOM_HALF_WIDTH - 0.23, zLimit = this.depth / 2 - 0.23;
+    camera.set(clamp(position.x - sin * 1.83 - cos * 0.50, -xLimit, xLimit), EYE_HEIGHT,
+      clamp(position.z - cos * 1.83 + sin * 0.50, -zLimit, zLimit));
     const flat = Math.cos(this.pitch);
     this.camera.lookAt(camera.x + sin * flat, camera.y + Math.sin(this.pitch), camera.z + cos * flat);
     this.camera.updateMatrixWorld();
@@ -394,7 +571,14 @@ export class HallScene {
 
   disposeModels() {
     // Sprites share their internal geometry; only the hall's meshes own theirs.
-    this.scene?.traverse(object => { if (object.isMesh) object.geometry.dispose(); });
+    const geometries = new Set([this.tileGeometry, this.faceGeometry, this.turnGeometry]);
+    this.scene?.traverse(object => { if (object.isMesh) geometries.add(object.geometry); });
+    geometries.delete(undefined);
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of this.tileFaces?.values() || []) {
+      material.map.dispose();
+      material.dispose();
+    }
     for (const sign of this.signs || []) {
       sign.texture.dispose();
       sign.mesh.material.dispose();
