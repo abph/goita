@@ -6,6 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=5" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=1" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5878,6 +5879,7 @@
       <div class="public-kifu-room-intro">
         <button id="openPublicKifuList" type="button" aria-haspopup="dialog" aria-controls="publicKifuDialog">みんなの棋譜</button>
         <p id="lobbyPublicRoomsDescription" class="lobby-room-panel-description">誰でも自由に参加・観戦できる対局室です。</p>
+        <button id="openLobbyHallButton" type="button" aria-haspopup="dialog" aria-controls="lobbyHall" onclick="openLobbyHall(this)">3D会場を歩く</button>
       </div>
       <div id="gatheringLobbyStage" class="gathering-lobby-stage">
       <div id="gatheringLobbyCompact" class="gathering-lobby-compact" hidden>
@@ -5911,6 +5913,26 @@
     </div>
   </section>
 
+  <dialog id="lobbyHall" aria-labelledby="lobbyHallTitle">
+    <header class="hall-header">
+      <div>
+        <h2 id="lobbyHallTitle">どこかの集会室</h2>
+        <p class="hall-help">床を押すと移動できます。卓を押すと空席を確認できます。</p>
+      </div>
+      <button class="hall-close" type="button" aria-label="閉じる" autofocus>×</button>
+    </header>
+    <p class="hall-status" role="status" data-i18n-ignore hidden></p>
+    <div class="hall-layout" data-i18n-ignore>
+      <div class="hall-stage">
+        <canvas tabindex="0" aria-label="3D会場を歩く"></canvas>
+        <div class="hall-labels"></div>
+      </div>
+      <aside class="hall-side">
+        <div class="hall-tabs"></div>
+        <div class="hall-detail"></div>
+      </aside>
+    </div>
+  </dialog>
   <footer class="lobby-footer">
     <div class="lobby-footer-main">
       <div class="lobby-footer-navigation">
@@ -7566,8 +7588,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261206public-kifu-likes"></script>
-<script src="/static/i18n.js?v=20261206public-kifu-likes"></script>
+<script src="/static/i18n-en.js?v=20261210hall"></script>
+<script src="/static/i18n.js?v=20261210hall"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -10481,6 +10503,7 @@ function connectWS(targetGid) {
                         fetchRoomList();
                     } else {
                         refreshLobbyPublicPixelBoards(true);
+                        refreshOpenLobbyHall();
                     }
                 }
             }
@@ -10754,6 +10777,7 @@ async function tryJoinRoom(targetGid, isPrivate) {
 }
 
 async function enterRoom(targetGid, roomName) {
+    lobbyHall?.close();
     hideRoundStartBanner(true);
     window.goitaSoloDiscord?.reset?.();
     cancelImmediateAction();
@@ -12152,6 +12176,63 @@ async function refreshLobbyDiscordVoice() {
 window.setInterval(refreshLobbyDiscordVoice, 45000);
 document.addEventListener("visibilitychange", refreshLobbyDiscordVoice);
 
+let lobbyHall = null;
+let lobbyHallRooms = [];
+let lobbyHallLastRefresh = 0;
+
+function syncLobbyHall() {
+    lobbyHall?.update({
+        rooms: lobbyHallRooms,
+        eventActive: latestGatheringEvent?.enabled === true,
+        people: lobbySitePeople,
+        chat: lobbyChatMessages.filter(item => !item.local_notice && item.origin !== "room")
+            .slice(-12).map(item => ({
+                name: localizedChatSender(item, "lobby"),
+                text: shouldTranslateChatItem(item) ? uiText(item.message) : String(item.message || ""),
+            })),
+    });
+}
+
+function refreshOpenLobbyHall() {
+    if (!document.getElementById("lobbyHall").open || Date.now() - lobbyHallLastRefresh < 3000) return;
+    lobbyHallLastRefresh = Date.now();
+    void fetchRoomList();
+}
+
+async function openLobbyHall(button) {
+    try {
+        if (!lobbyHall) {
+            const { createLobbyHall } = await import("/static/lobby-hall.js");
+            if (!lobbyHall) {
+                lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
+                    translate: uiText,
+                    peopleFragment: buildSitePeopleFragment,
+                    enter: async (room, seat) => {
+                        try {
+                            if (room.gathering) await openGatheringTable(room.id, room.name);
+                            else await joinMainRoom(room.id, room.name);
+                            if (seat && gid === room.id) await selectSeat(seat);
+                        } catch (error) {
+                            console.error("Could not enter a hall table", error);
+                            alert(uiText("対局ルームに入れませんでした。"));
+                        }
+                    },
+                    openKifu: () => document.getElementById("openPublicKifuList").click(),
+                    openDiscord: openDiscordCommunity,
+                    openChat: () => toggleLobbyChatPanel(true),
+                });
+            }
+        }
+        if (document.getElementById("lobbyView").style.display === "none") return;
+        syncLobbyHall();
+        void lobbyHall.open(button);
+        refreshOpenLobbyHall();
+    } catch (error) {
+        console.error("Could not open the 3D lobby", error);
+        alert(uiText("3D会場を開けませんでした。"));
+    }
+}
+
 async function fetchRoomList() {
     try {
         const roomListQuery = new URLSearchParams({client_id: clientId});
@@ -12185,6 +12266,20 @@ async function fetchRoomList() {
                 ...sourceRooms.filter(room => room.is_main_room !== true),
               ]
             : sourceRooms;
+        lobbyHallRooms = displayRooms
+            .filter(room => room.is_main_room === true && room.is_private !== true
+                && room.requires_password !== true && room.game_id !== MEETING_ROOM_GID)
+            .map(room => ({
+                id: room.game_id,
+                name: roomNameForDisplay(room.owner_name),
+                names: room.seats,
+                seats: Object.fromEntries(["A", "B", "C", "D"].map(seat => [
+                    seat, room.seats[seat] === "Empty" ? "empty" : room.seats[seat] === "AI" ? "ai" : "human",
+                ])),
+                started: room.is_started === true || room.gathering_table_status === "playing",
+                gathering: room.is_gathering_table === true,
+            }));
+        syncLobbyHall();
         if (displayRooms.length === 0) {
             return;
         }
@@ -19903,6 +19998,8 @@ window.addEventListener("goita-voice-chat-ready", () => {
 });
 
 window.addEventListener("goita-language-change", () => {
+  syncLobbyHall();
+  lobbyHall?.translate();
   renderLobbyDiscordVoice();
   renderLobbyWelcomeName();
   initializeChatStampPickers();
