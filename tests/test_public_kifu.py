@@ -159,10 +159,15 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert (await client.post(live_url, headers=member,
                                       json=dict(round_target, **{**post_data, "confirmed": False}))).status_code == 400
             records_before = library.list(member_token)
-            direct_post = await client.post(live_url, headers=member, json=dict(round_target, **post_data))
+            custom = dict(round_target, highlight_text="  終盤に相方へつないだ一手  ", confirmed=True)
+            assert (await client.post(live_url, headers=member,
+                                      json=dict(custom, highlight_text="  "))).status_code == 400
+            direct_post = await client.post(live_url, headers=member, json=custom)
             assert direct_post.status_code == 200
             direct_id = direct_post.json()["id"]
-            assert (await client.get(f"{url}/{direct_id}")).json()["post"]["payload"] == preview
+            direct_record = (await client.get(f"{url}/{direct_id}")).json()["post"]
+            assert direct_record["payload"] == preview
+            assert direct_record["title"] == "終盤に相方へつないだ一手"
             assert library.list(member_token) == records_before
             assert (await client.delete(f"/api/member/showcase/{direct_id}", headers=member)).status_code == 200
             monkeypatch.setitem(game_app.GAMES, room_id, game)

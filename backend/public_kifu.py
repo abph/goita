@@ -24,7 +24,8 @@ PUBLIC_HIGHLIGHTS = {
 
 
 class Publication(MemberInput):
-    highlight: str = Field(min_length=1, max_length=24)
+    highlight: str | None = Field(default=None, min_length=1, max_length=24)
+    highlight_text: str | None = Field(default=None, max_length=80)
     confirmed: StrictBool
 
 
@@ -83,6 +84,11 @@ def public_board(payload):
 
 
 def _publication_title(data):
+    if data.highlight_text is not None:
+        title = " ".join(data.highlight_text.split())
+        if not data.confirmed or data.highlight is not None or not title or any(ord(c) < 32 for c in title):
+            raise HTTPException(400, "見どころを入力し、公開内容を確認してください。")
+        return title
     if not data.confirmed or data.highlight not in PUBLIC_HIGHLIGHTS:
         raise HTTPException(400, "見どころを選び、公開内容を確認してください。")
     return PUBLIC_HIGHLIGHTS[data.highlight]

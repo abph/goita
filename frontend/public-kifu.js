@@ -223,15 +223,17 @@
       if (!isCurrent(current)) return;
       const form = element("form", null, "public-kifu-form");
       const highlightLabel = element("label", "見どころ");
-      const highlight = element("select");
+      const highlight = element("input");
+      highlight.type = "text";
+      highlight.maxLength = 80;
       highlight.required = true;
-      const prompt = element("option", "見どころを選ぶ");
-      prompt.value = "";
-      highlight.append(prompt);
-      for (const [id, label] of Object.entries(highlights)) {
-        const option = element("option", label);
-        option.value = id;
-        highlight.append(option);
+      const suggestions = element("datalist");
+      suggestions.id = "publicKifuHighlightSuggestions";
+      highlight.setAttribute("list", suggestions.id);
+      for (const label of Object.values(highlights)) {
+        const option = element("option");
+        option.value = uiText(label);
+        suggestions.append(option);
       }
       highlightLabel.append(highlight);
       const confirmLabel = element("label", "公開内容を確認しました。公開後はどなたでも閲覧できます。", "public-kifu-confirm");
@@ -242,14 +244,14 @@
       const submit = element("button", "棋譜を公開する");
       submit.type = "submit";
       showBoard(payload);
-      form.append(highlightLabel, confirmLabel, submit);
+      form.append(highlightLabel, suggestions, confirmLabel, submit);
       content.append(form);
       status.textContent = "";
       form.addEventListener("submit", async event => {
         event.preventDefault();
         submit.disabled = true;
         try {
-          const post = await publish({highlight: highlight.value, confirmed: confirmed.checked});
+          const post = await publish({highlight_text: highlight.value.trim(), confirmed: confirmed.checked});
           window.dispatchEvent(new Event("goita-public-kifu-published"));
           if (!isCurrent(current)) return;
           content.replaceChildren(button("棋譜を見る", () => openPost(post.id, () => openList(true))),

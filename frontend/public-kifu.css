@@ -64,7 +64,7 @@
 .public-kifu-dialog [role="status"]:empty { display: none; }
 .public-kifu-form { display: grid; gap: 9px; }
 .public-kifu-form label:not(.public-kifu-confirm) { display: grid; gap: 3px; }
-.public-kifu-form select { width: 100%; font: inherit; }
+.public-kifu-form input[type="text"] { box-sizing: border-box; width: 100%; font: inherit; }
 .public-kifu-form button { justify-self: start; }
 .public-kifu-pagination { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .public-kifu-list-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
