@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=5" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210seated" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210look" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5941,6 +5941,8 @@
           <p class="hall-match-score"></p>
           <div class="hall-match-seats"></div>
           <div class="hall-match-host"></div>
+          <p class="hall-view-help">右ドラッグで視点を動かす</p>
+          <button class="hall-reset-view hall-control" type="button">盤面に戻す</button>
           <button class="hall-leave-seat hall-control" type="button">会場を歩く</button>
         </div>
       </aside>
@@ -7603,8 +7605,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261210seated"></script>
-<script src="/static/i18n.js?v=20261210seated"></script>
+<script src="/static/i18n-en.js?v=20261210look"></script>
+<script src="/static/i18n.js?v=20261210look"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -12267,8 +12269,33 @@ function syncLobbyHallMatch(state) {
 }
 
 function lobbyHallKifuSnapshot(payload) {
-    const {board} = buildResearchKifuFinalState(payload);
-    return buildMeetingPublicTableSnapshot({game_id: "kifu", board_public: board, finished: true}).pieces;
+    const state = buildResearchKifuFinalState(payload);
+    const pieces = [];
+    for (const seat of RESEARCH_KIFU_SEATS) {
+        for (const kind of ["receive", "attack"]) {
+            state.board[seat][kind].forEach((label, index) => {
+                const slot = RESEARCH_KIFU_SLOTS[seat][kind][index];
+                if (!slot) return;
+                const [col, row] = slot;
+                const attack = kind === "attack";
+                pieces.push({
+                    col, row, seat, label,
+                    faceDown: !attack && state.faceDownReceives.has(`${seat}:${index}`),
+                    moveNumber: attack ? state.attackNumbers.get(`${seat}:${index}`) : undefined,
+                    finalAttack: attack && seat === payload.winner && index === state.board[seat].attack.length - 1,
+                });
+            });
+        }
+        for (const {position: [col, row], piece} of researchKifuUnusedPieces(state, seat)) {
+            pieces.push({col, row, seat, label: piece, unused: true});
+        }
+    }
+    return {
+        pieces,
+        winner: payload.winner,
+        round: researchKifuBoardCenterLabel(payload),
+        scores: ["AC", "BD"].map(team => `${team} ${Number(payload.score_after?.[team] || 0)}`),
+    };
 }
 
 function syncLobbyHall() {
@@ -12296,7 +12323,7 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210seated");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210look");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
@@ -13952,6 +13979,14 @@ function createResearchKifuPassMarker(seat) {
     return marker;
 }
 
+function researchKifuUnusedPieces(state, seat) {
+    const unplayed = state.remaining[seat];
+    const emptySlots = ["receive", "attack"].flatMap(kind =>
+        RESEARCH_KIFU_SLOTS[seat][kind].filter((_position, index) => !state.board[seat][kind][index]),
+    );
+    return unplayed.slice(0, emptySlots.length).map((piece, index) => ({position: emptySlots[index], piece}));
+}
+
 function renderResearchKifuBoard(payload, options = {}) {
     const container = options.container || document.getElementById("researchKifuBoard");
     if (!container) return;
@@ -13972,16 +14007,9 @@ function renderResearchKifuBoard(payload, options = {}) {
             });
         });
         if (options.hideHands) return;
-        const remaining = [...finalState.remaining[seat]];
-        const slots = [
-            ...RESEARCH_KIFU_SLOTS[seat].receive.map((position, index) => ({position, kind: "receive", index})),
-            ...RESEARCH_KIFU_SLOTS[seat].attack.map((position, index) => ({position, kind: "attack", index})),
-        ];
-        slots.forEach(slot => {
-            if (finalState.board[seat][slot.kind][slot.index]) return;
-            const piece = remaining.shift();
-            if (piece) hiddenMap.set(`${slot.position[0]},${slot.position[1]}`, {seat, piece});
-        });
+        for (const {position: [col, row], piece} of researchKifuUnusedPieces(finalState, seat)) {
+            hiddenMap.set(`${col},${row}`, {seat, piece});
+        }
     });
 
     for (let row = 1; row <= 8; row += 1) {

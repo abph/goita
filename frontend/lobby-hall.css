@@ -119,13 +119,28 @@ body.hall-playing #gameView { display: none !important; }
   aspect-ratio: 1;
   margin: 8px 0;
 }
+#lobbyHall .hall-kifu-board .research-kifu-piece span {
+  font-size: clamp(10px, 6cqw, 15px);
+  transform: translateY(1px);
+}
+#lobbyHall .hall-kifu-board .research-kifu-center-score {
+  padding: 1px;
+  font-size: clamp(8px, 4.1cqw, 10px);
+}
+#lobbyHall .hall-kifu-board .research-kifu-move-number {
+  min-width: 13px;
+  height: 13px;
+  font-size: 8px;
+}
 .hall-match, .hall-hand-controls { display: none; }
 .hall-playing .hall-match, .hall-playing .hall-hand-controls { display: block; }
 .hall-playing .hall-tabs, .hall-playing .hall-detail, .hall-playing .hall-help,
 #lobbyHall .hall-match-seats #btnSpectator { display: none; }
 .hall-playing .hall-stage { height: clamp(260px, 57vh, 490px); }
+.hall-playing .hall-stage canvas.is-looking { cursor: grabbing; }
 .hall-match .hall-match-score { font-variant-numeric: tabular-nums; font-weight: 700; }
-.hall-match .hall-leave-seat { margin-top: 12px; }
+.hall-match .hall-view-help { margin-top: 12px; }
+.hall-reset-view { margin-right: 5px; }
 .hall-match-seats .seat-btn { min-width: 44px; }
 #lobbyHall #hostControlsPanel { padding: 0; margin: 10px 0 0; border: 0; background: none; }
 .hall-hand-controls { padding: 8px 12px; border-top: 1px solid #d9e0dd; }

@@ -19,6 +19,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   const matchStatus = dialog.querySelector(".hall-match-status");
   const matchScore = dialog.querySelector(".hall-match-score");
   const leaveButton = dialog.querySelector(".hall-leave-seat");
+  const resetViewButton = dialog.querySelector(".hall-reset-view");
+  const viewHelp = dialog.querySelector(".hall-view-help");
   let data = { rooms: [], people: [], peopleRows: [], boards: [], eventActive: false };
   let selected = { kind: "rooms" };
   let renderer = null;
@@ -207,7 +209,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
         title: t("みんなの棋譜"),
         rows: posts.map(postTitle),
         current: posts.findIndex(item => item.id === postId),
-        pieces: post ? kifuSnapshot(post.payload) : [],
+        board: post ? kifuSnapshot(post.payload) : null,
         status: t(kifuStatus),
       },
       ad: wallAd,
@@ -305,6 +307,14 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     status.hidden = false;
   }
 
+  function translateControls() {
+    stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
+    lockButton.textContent = t("会場をクリックして操作を開始");
+    leaveButton.textContent = t("会場を歩く");
+    resetViewButton.textContent = t("盤面に戻す");
+    viewHelp.textContent = t("右ドラッグで視点を動かす");
+  }
+
   async function join(roomId, seat = "") {
     const room = data.rooms.find(item => item.id === roomId);
     if (!dialog.open || joining || playingRoom || !room) return;
@@ -394,6 +404,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
 
   close.addEventListener("click", () => void leavePlay(true));
   leaveButton.addEventListener("click", () => void leavePlay());
+  resetViewButton.addEventListener("click", () => renderer?.resetSeatedView());
   eyeHeight.addEventListener("input", () => {
     const height = Number(eyeHeight.value);
     renderer?.setEyeHeight(height);
@@ -421,15 +432,14 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       kifuStatus = "棋譜を読み込んでいます。";
       unlockedAt = -Infinity;
       stage.hidden = false;
-      lockButton.textContent = t("会場をクリックして操作を開始");
+      translateControls();
       status.textContent = t("3D会場を読み込んでいます…");
       status.hidden = false;
       dialog.showModal();
-      stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
       renderPanel();
       void refreshKifu();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210seated");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210look");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),
@@ -485,9 +495,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     },
     translate() {
       if (!dialog.open) return;
-      stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
-      lockButton.textContent = t("会場をクリックして操作を開始");
-      leaveButton.textContent = t("会場を歩く");
+      translateControls();
       renderPanel();
     },
   };

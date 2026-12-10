@@ -13,6 +13,8 @@ const AD_COLORS = {
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 const ROWS_PER_COLUMN = 10;
 const ROWS_PER_PAGE = ROWS_PER_COLUMN * 2;
+const KIFU_SEAT_LABELS = [["A", 4, 5.5], ["B", 5.5, 4], ["C", 4, 2.5], ["D", 2.5, 4]];
+const KIFU_SEAT_ROTATIONS = new Map(SEATS.map(([seat, , , rotation]) => [seat, -rotation]));
 
 function signText(context, value, x, y, width) {
   let text = String(value ?? "");
@@ -41,6 +43,7 @@ export class HallScene {
     this.pitch = -0.16;
     this.eyeHeight = 2.05;
     this.sitting = null;
+    this.seatedDrag = null;
     this.locked = false;
     this.playerPage = 0;
     this.frame = 0;
@@ -49,6 +52,16 @@ export class HallScene {
     this.events = new AbortController();
     const options = { signal: this.events.signal };
     canvas.addEventListener("click", () => this.lock(), options);
+    canvas.addEventListener("contextmenu", event => {
+      if (this.sitting) event.preventDefault();
+    }, options);
+    canvas.addEventListener("pointerdown", event => this.startSeatedDrag(event), options);
+    canvas.addEventListener("pointermove", event => this.moveSeatedDrag(event), options);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      canvas.addEventListener(type, event => {
+        if (event.pointerId === this.seatedDrag?.id) this.endSeatedDrag();
+      }, options);
+    }
     document.addEventListener("pointerlockchange", () => this.syncLock(), options);
     document.addEventListener("pointerlockerror", () => this.onLockError(), options);
     document.addEventListener("mousemove", event => this.look(event), options);
@@ -157,8 +170,8 @@ export class HallScene {
     const wallPanels = [
       ["players", [0, 1.57, back + 0.51], 0, [5.8, 2.65], [1660, 760]],
       ["bulletin", [-ROOM_HALF_WIDTH + 0.13, 1.60, back + 3.4], Math.PI / 2, [3.85, 2.42], [1280, 806]],
-      ["ad", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 3.0], -Math.PI / 2, [3.45, 2.24]],
-      ["recruitment", [ROOM_HALF_WIDTH - 0.13, 1.58, -back - 7.1], -Math.PI / 2, [2.65, 1.72]],
+      ["ad", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 3.75], -Math.PI / 2, [3.45, 2.24]],
+      ["recruitment", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 7.1], -Math.PI / 2, [2.65, 2.24]],
     ];
     for (const [kind, position, rotation, dimensions, resolution] of wallPanels) {
       const sign = this.sign(position, dimensions, false, resolution);
@@ -438,8 +451,8 @@ export class HallScene {
     sign.texture.needsUpdate = true;
   }
 
-  paintBulletin(sign, {title, rows, current, pieces, status}, footer) {
-    const key = JSON.stringify([title, rows, current, pieces, status, footer]);
+  paintBulletin(sign, {title, rows, current, board, status}, footer) {
+    const key = JSON.stringify([title, rows, current, board, status, footer]);
     if (sign.key === key) return;
     sign.key = key;
     const {width, height} = sign.canvas;
@@ -461,36 +474,90 @@ export class HallScene {
       context.font = "600 42px system-ui, sans-serif";
       signText(context, name, 47, y + 36, 510);
     });
-    if (pieces.length) {
-      const x = 634, y = 130, size = 75;
-      context.fillStyle = "#bd9163";
-      context.fillRect(x - 8, y - 8, size * 8 + 16, size * 8 + 16);
-      context.fillStyle = "#e8ce9d";
-      context.fillRect(x, y, size * 8, size * 8);
-      context.fillStyle = "#cfaf81";
-      for (let index = 1; index < 8; index++) {
-        context.fillRect(x + index * size, y, 1, size * 8);
-        context.fillRect(x, y + index * size, size * 8, 1);
-      }
-      for (const piece of pieces) {
-        const seatRotation = SEATS.find(([seat]) => seat === piece.seat)?.[3] || 0;
-        context.save();
-        context.translate(x + (piece.col - 0.5) * size, y + (piece.row - 0.5) * size);
-        context.rotate(seatRotation);
-        context.fillStyle = piece.hidden ? "#aa7e4e" : "#fff0c7";
-        context.fillRect(-32, -34, 64, 68);
-        context.fillStyle = "#36251a";
-        context.textAlign = "center";
-        context.font = "700 47px system-ui, sans-serif";
-        context.fillText(piece.label, 0, 0);
-        context.restore();
-      }
-    }
+    if (board) this.paintKifuBoard(context, board, 630, 134);
     context.fillStyle = "#183f46";
     context.font = "40px system-ui, sans-serif";
     if (status) signText(context, status, 30, rows.length ? 685 : 160, width - 60);
     signText(context, footer, 30, height - 33, width - 60);
     sign.texture.needsUpdate = true;
+  }
+
+  paintKifuBoard(context, {pieces, winner, round, scores}, x, y) {
+    const cell = 75;
+    context.save();
+    context.translate(x, y);
+    context.fillStyle = "#faf6eb";
+    context.fillRect(0, 0, cell * 8, cell * 8);
+    context.strokeStyle = "#c8b59d";
+    context.lineWidth = 2;
+    context.setLineDash([5, 4]);
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        context.strokeRect(col * cell + 2, row * cell + 2, cell - 4, cell - 4);
+      }
+    }
+    context.setLineDash([]);
+    context.textAlign = "center";
+    for (const [seat, col, row] of KIFU_SEAT_LABELS) {
+      context.save();
+      context.translate(col * cell, row * cell);
+      context.rotate(KIFU_SEAT_ROTATIONS.get(seat));
+      context.fillStyle = "#f4efdf";
+      context.fillRect(-71, -33, 142, 66);
+      context.strokeStyle = seat === winner ? "#c24f16" : "#8b5a2b";
+      context.lineWidth = seat === winner ? 5 : 3;
+      context.strokeRect(-71, -33, 142, 66);
+      context.fillStyle = "#a40000";
+      context.font = "700 31px sans-serif";
+      context.fillText(seat, 0, 0);
+      context.restore();
+    }
+    context.fillStyle = "#f4efdf";
+    context.fillRect(cell * 3, cell * 3, cell * 2, cell * 2);
+    context.strokeStyle = "#8b5a2b";
+    context.setLineDash([8, 5]);
+    context.strokeRect(cell * 3 + 4, cell * 3 + 4, cell * 2 - 8, cell * 2 - 8);
+    context.setLineDash([]);
+    context.fillStyle = "#2b2b2b";
+    context.font = "700 26px sans-serif";
+    [round, ...scores].forEach((text, index) => context.fillText(text, cell * 4, cell * 4 + (index - 1) * 34));
+    for (const piece of pieces) {
+      context.save();
+      context.translate((piece.col - 0.5) * cell, (piece.row - 0.5) * cell);
+      context.rotate(KIFU_SEAT_ROTATIONS.get(piece.seat));
+      context.globalAlpha = piece.unused || piece.faceDown ? 0.42 : 1;
+      context.fillStyle = piece.finalAttack ? "#f1c94c" : piece.unused ? "#ece6d8" : "#f5dfa1";
+      context.beginPath();
+      context.moveTo(0, -33);
+      context.lineTo(26, -23);
+      context.lineTo(29, 33);
+      context.lineTo(-29, 33);
+      context.lineTo(-26, -23);
+      context.closePath();
+      context.fill();
+      context.fillStyle = piece.seat === "A" || piece.seat === "C" ? "#1f2b9c" : "#b62020";
+      context.font = "700 41px serif";
+      context.fillText(piece.label, 0, 6);
+      context.restore();
+    }
+    // Paint after all tiles so the number stays visible across their shared edge.
+    for (const piece of pieces) {
+      if (!piece.moveNumber) continue;
+      context.save();
+      context.translate((piece.col - 0.5) * cell, (piece.row - 0.5) * cell);
+      context.rotate(KIFU_SEAT_ROTATIONS.get(piece.seat));
+      context.beginPath();
+      context.arc(0, -cell / 2, 15, 0, 2 * Math.PI);
+      context.fillStyle = "#fff";
+      context.fill();
+      context.strokeStyle = "#675d50";
+      context.stroke();
+      context.fillStyle = "#24211f";
+      context.font = "700 19px sans-serif";
+      context.fillText(piece.moveNumber, 0, -cell / 2);
+      context.restore();
+    }
+    context.restore();
   }
 
   paintAd(sign, ad, label, open) {
@@ -561,6 +628,7 @@ export class HallScene {
 
   unlock() {
     this.keys.clear();
+    this.endSeatedDrag();
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
   }
 
@@ -572,8 +640,45 @@ export class HallScene {
   sit(roomId, seat) {
     if (roomId && !seat) return;
     if (roomId === this.sitting?.roomId && seat === this.sitting?.seat) return;
-    this.sitting = roomId ? {roomId, seat} : null;
-    if (this.sitting) this.unlock();
+    this.unlock();
+    this.sitting = roomId ? {roomId, seat, yaw: 0, pitch: 0} : null;
+    this.draw();
+  }
+
+  startSeatedDrag(event) {
+    if (!this.sitting || event.button !== 2) return;
+    event.preventDefault();
+    this.canvas.setPointerCapture(event.pointerId);
+    this.seatedDrag = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    this.canvas.classList.add("is-looking");
+  }
+
+  moveSeatedDrag(event) {
+    const drag = this.seatedDrag;
+    if (!drag || event.pointerId !== drag.id || !this.sitting) return;
+    if (!(event.buttons & 2)) {
+      this.endSeatedDrag();
+      return;
+    }
+    this.sitting.yaw = (this.sitting.yaw - (event.clientX - drag.x) * 0.006) % (2 * Math.PI);
+    this.sitting.pitch = THREE.MathUtils.clamp(this.sitting.pitch - (event.clientY - drag.y) * 0.006, -1.25, 1.75);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    this.scheduleFrame();
+  }
+
+  endSeatedDrag() {
+    if (!this.seatedDrag) return;
+    const {id} = this.seatedDrag;
+    this.seatedDrag = null;
+    if (this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id);
+    this.canvas.classList.remove("is-looking");
+  }
+
+  resetSeatedView() {
+    if (!this.sitting) return;
+    this.sitting.yaw = 0;
+    this.sitting.pitch = 0;
     this.draw();
   }
 
@@ -679,8 +784,13 @@ export class HallScene {
     if (table) {
       const [, x, z] = SEATS.find(([seat]) => seat === this.sitting.seat);
       const center = table.board.position;
-      this.camera.position.set(center.x + x * 1.23, this.eyeHeight, center.z + z * 1.23);
-      this.camera.lookAt(center.x, 1.04, center.z);
+      const camera = this.camera.position;
+      camera.set(center.x + x * 1.23, this.eyeHeight, center.z + z * 1.23);
+      const yaw = Math.atan2(-x, -z) + this.sitting.yaw;
+      const level = Math.atan2(1.04 - this.eyeHeight, Math.hypot(x, z) * 1.23);
+      const pitch = THREE.MathUtils.clamp(level + this.sitting.pitch, -1.45, 1.25);
+      const flat = Math.cos(pitch);
+      this.camera.lookAt(camera.x + Math.sin(yaw) * flat, camera.y + Math.sin(pitch), camera.z + Math.cos(yaw) * flat);
       this.renderer.render(this.scene, this.camera);
       return;
     }

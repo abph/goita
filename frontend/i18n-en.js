@@ -687,6 +687,8 @@
     "広告": "Advertisement",
     "Eで広告を見る": "E to visit the ad",
     "目線の高さ": "View height",
+    "右ドラッグで視点を動かす": "Right-drag to look around",
+    "盤面に戻す": "Face the board",
     "棋譜": "Game Records",
     "手番": "Turn",
     "上がり": "Round winner",
