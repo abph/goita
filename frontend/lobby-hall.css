@@ -141,6 +141,21 @@ body.hall-playing #gameView { display: none !important; }
 .hall-match .hall-match-score { font-variant-numeric: tabular-nums; font-weight: 700; }
 .hall-match .hall-view-help { margin-top: 12px; }
 .hall-reset-view { margin-right: 5px; }
+.hall-chat-form { margin-top: 14px; }
+.hall-chat-form label { display: block; margin-bottom: 4px; font-size: 12px; }
+.hall-chat-entry { display: flex; gap: 4px; }
+.hall-chat-entry input {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid #bdcdc7;
+  border-radius: 5px;
+  background: #fff;
+  color: #244044;
+  font: inherit;
+}
+.hall-chat-status:empty { display: none; }
+#btnRoundShowcase[hidden] { display: none; }
 .hall-match-seats .seat-btn { min-width: 44px; }
 #lobbyHall #hostControlsPanel { padding: 0; margin: 10px 0 0; border: 0; background: none; }
 .hall-hand-controls { padding: 8px 12px; border-top: 1px solid #d9e0dd; }

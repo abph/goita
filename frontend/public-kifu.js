@@ -199,6 +199,16 @@
     return openPublication(() => researchKifuApi(`${path}-preview`), data => researchKifuApi(path, data));
   }
 
+  function openRoundSubmission(target) {
+    const path = "/api/member/showcase/round";
+    const post = (url, body) => api(url, {method: "POST", body: JSON.stringify(body)});
+    return openPublication(
+      () => post(`${path}/preview`, target),
+      data => post(path, {...target, ...data}),
+      "この局を紹介する",
+    );
+  }
+
   function openDraftPublication(id) {
     const path = `/api/member/showcase/${encodeURIComponent(id)}`;
     return openPublication(() => api(`${path}/preview`), data => api(`${path}/publish`, {
@@ -206,8 +216,8 @@
     }));
   }
 
-  async function openPublication(loadPreview, publish) {
-    const current = openView("member", "この棋譜を紹介する");
+  async function openPublication(loadPreview, publish, title = "この棋譜を紹介する") {
+    const current = openView("member", title);
     try {
       const {payload, highlights} = await loadPreview();
       if (!isCurrent(current)) return;
@@ -240,6 +250,7 @@
         submit.disabled = true;
         try {
           const post = await publish({highlight: highlight.value, confirmed: confirmed.checked});
+          window.dispatchEvent(new Event("goita-public-kifu-published"));
           if (!isCurrent(current)) return;
           content.replaceChildren(button("棋譜を見る", () => openPost(post.id, () => openList(true))),
             button("自分が紹介した棋譜", () => openList(true)));
@@ -260,7 +271,7 @@
     void openList();
   });
   window.goitaPublicKifu = {
-    openSubmission, openMine: () => openList(true),
+    openSubmission, openRoundSubmission, openMine: () => openList(true),
     closeMemberView: () => { if (dialog.open && view === "member") dialog.close(); },
   };
 })();

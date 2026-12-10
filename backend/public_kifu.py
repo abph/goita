@@ -28,6 +28,16 @@ class Publication(MemberInput):
     confirmed: StrictBool
 
 
+class RoundTarget(MemberInput):
+    game_id: str = Field(min_length=1, max_length=100)
+    client_id: str = Field(min_length=1, max_length=100)
+    round_id: str = Field(min_length=1, max_length=64)
+
+
+class RoundPublication(RoundTarget, Publication):
+    pass
+
+
 class LikeInput(MemberInput):
     liked: StrictBool
 
@@ -91,7 +101,7 @@ def _post(row, *, detail=False, status=False):
     return post
 
 
-def create_public_kifu_router(library, require_admin):
+def create_public_kifu_router(library, require_admin, *, round_snapshot=None):
     router = APIRouter()
     private = APIRouter(route_class=PrivateRoute)
     members = library.members
@@ -147,10 +157,7 @@ def create_public_kifu_router(library, require_admin):
     def preview(record_id: str, request: Request):
         return _preview(public_board(library.access(token(request), record_id)["payload"]))
 
-    @private.post("/api/member/kifu/{record_id}/showcase")
-    def submit(record_id: str, data: Publication, request: Request):
-        session = token(request)
-        payload = library.access(session, record_id)["payload"]
+    def publish(session, payload, data):
         board = public_board(payload)
         title = _publication_title(data)
         encoded = json.dumps(board, ensure_ascii=False, separators=(",", ":"))
@@ -171,6 +178,26 @@ def create_public_kifu_router(library, require_admin):
                 db.execute("UPDATE public_kifu_posts SET title = ?, description = '', published_at = ? WHERE id = ?",
                            (title, now, post_id))
         return {"id": post_id}
+
+    @private.post("/api/member/kifu/{record_id}/showcase")
+    def submit(record_id: str, data: Publication, request: Request):
+        session = token(request)
+        return publish(session, library.access(session, record_id)["payload"], data)
+
+    if round_snapshot is not None:
+        def current_public_round(request, data):
+            session = token(request)
+            if not members.can_save_kifu(members.authenticate(session)):
+                raise MemberError(403, "棋譜の公開には有効な会員権限が必要です。")
+            return round_snapshot(request, data.game_id, data.round_id, data.client_id)
+
+        @private.post("/api/member/showcase/round/preview")
+        def preview_round(data: RoundTarget, request: Request):
+            return _preview(public_board(current_public_round(request, data)))
+
+        @private.post("/api/member/showcase/round")
+        def submit_round(data: RoundPublication, request: Request):
+            return publish(token(request), current_public_round(request, data), data)
 
     @private.get("/api/member/showcase")
     def mine(request: Request, limit: int = Query(12, ge=1, le=24), offset: int = Query(0, ge=0)):

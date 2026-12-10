@@ -3,7 +3,7 @@ const WALLS = [
 ];
 const SEATS = ["A", "B", "C", "D"];
 
-export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, peopleFragment, refreshBoards, renderKifu, kifuSnapshot, ads }) {
+export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, peopleFragment, refreshBoards, renderKifu, kifuSnapshot, sendChat, ads }) {
   // The lobby is hidden by enterRoom while the dialog stays open.
   document.body.append(dialog);
   const stage = dialog.querySelector(".hall-stage");
@@ -21,7 +21,11 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   const leaveButton = dialog.querySelector(".hall-leave-seat");
   const resetViewButton = dialog.querySelector(".hall-reset-view");
   const viewHelp = dialog.querySelector(".hall-view-help");
-  let data = { rooms: [], people: [], peopleRows: [], boards: [], eventActive: false };
+  const chatForm = dialog.querySelector(".hall-chat-form");
+  const chatInput = chatForm.elements.message;
+  const chatSend = chatForm.querySelector('button[type="submit"]');
+  const chatStatus = chatForm.querySelector(".hall-chat-status");
+  let data = { rooms: [], people: [], peopleRows: [], boards: [], eventActive: false, localName: "" };
   let selected = { kind: "rooms" };
   let renderer = null;
   let trigger = null;
@@ -144,6 +148,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   }
 
   async function refreshKifu() {
+    kifuRequest?.abort();
     const request = new AbortController();
     kifuRequest = request;
     kifuStatus = "棋譜を読み込んでいます。";
@@ -199,6 +204,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     if (match && !rooms.some(room => room.id === playingRoom)) rooms.push(match.room);
     renderer.setRooms(rooms.map(room => ({ ...room, title: t(room.name) })), {
       label: Object.fromEntries(WALLS.map(([kind, text]) => [kind, t(text)])),
+      localName: data.localName,
       players: data.peopleRows,
       noPlayers: t("現在、このサイトにいる人はいません。"),
       nextPage: t("Eで次のページ"),
@@ -313,6 +319,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     leaveButton.textContent = t("会場を歩く");
     resetViewButton.textContent = t("盤面に戻す");
     viewHelp.textContent = t("右ドラッグで視点を動かす");
+    chatForm.querySelector("label").textContent = t("会場チャット");
+    chatSend.textContent = t("送信");
   }
 
   async function join(roomId, seat = "") {
@@ -355,6 +363,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     if (!playingRoom) return;
     playingRoom = "";
     match = null;
+    chatInput.value = "";
+    chatStatus.textContent = "";
     dialog.classList.remove("hall-playing");
     renderer?.sit();
     lockButton.hidden = !renderer;
@@ -405,6 +415,28 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   close.addEventListener("click", () => void leavePlay(true));
   leaveButton.addEventListener("click", () => void leavePlay());
   resetViewButton.addEventListener("click", () => renderer?.resetSeatedView());
+  chatForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const message = chatInput.value.trim();
+    if (!playingRoom || chatSend.disabled || !message) return;
+    const room = playingRoom;
+    chatStatus.textContent = "";
+    chatSend.disabled = true;
+    try {
+      await sendChat(room, message);
+      if (playingRoom === room) {
+        if (chatInput.value.trim() === message) chatInput.value = "";
+        chatStatus.textContent = t("送信しました。");
+      }
+    } catch (error) {
+      if (playingRoom === room) chatStatus.textContent = t(error.message);
+    } finally {
+      chatSend.disabled = false;
+    }
+  });
+  window.addEventListener("goita-public-kifu-published", () => {
+    if (dialog.open) void refreshKifu();
+  });
   eyeHeight.addEventListener("input", () => {
     const height = Number(eyeHeight.value);
     renderer?.setEyeHeight(height);
@@ -439,7 +471,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       renderPanel();
       void refreshKifu();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210look");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261210showcase");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),
@@ -469,11 +501,18 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     },
     close: closeHall,
     endPlay,
+    showChat({room_id, seat, message}) {
+      if (dialog.open) renderer?.showChatBubble(room_id, seat, message);
+    },
     setMatch(next, seat, result) {
       if (next.room.id !== playingRoom) return;
       const peopleChanged = JSON.stringify(match?.room) !== JSON.stringify(next.room);
       match = next;
-      matchTitle.textContent = seat ? `${t(next.room.name)} · ${seat}` : t(next.room.name);
+      const name = seat && (data.localName || next.room.avatarNames[seat]);
+      chatForm.hidden = !seat;
+      matchTitle.textContent = seat
+        ? `${t(next.room.name)} · ${seat}${name ? ` ${name}` : ""}`
+        : t(next.room.name);
       if (matchStatus.textContent !== result) matchStatus.textContent = result;
       const {AC, BD} = next.board.scores;
       matchScore.textContent = `AC ${AC} / BD ${BD}`;
@@ -485,7 +524,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       const roomsChanged = JSON.stringify(next.rooms) !== JSON.stringify(data.rooms);
       const wallChanged = selected.kind === "players"
         || (selected.kind === "bulletin" && data.eventActive !== next.eventActive);
-      const signsChanged = data.eventActive !== next.eventActive
+      const signsChanged = data.eventActive !== next.eventActive || data.localName !== next.localName
         || JSON.stringify(data.peopleRows) !== JSON.stringify(next.peopleRows);
       const boardsChanged = JSON.stringify(data.boards) !== JSON.stringify(next.boards);
       data = next;

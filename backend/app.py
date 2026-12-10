@@ -2693,6 +2693,12 @@ class ChatAiRequest(ChatRequest):
     language: str = "ja"
 
 
+class HallChatRequest(BaseModel):
+    seat: str
+    client_id: str = Field(min_length=1, max_length=100)
+    message: str = Field(min_length=1, max_length=80)
+
+
 class ResetConfigBody(BaseModel):
     dealer: str = Field(default="A")
     preset_counts: Dict[str, Dict[str, int]] = Field(default_factory=dict)
@@ -3968,6 +3974,11 @@ def _state_public_view(
         "log": log if game_obj.get("is_debug_room") else log[-200:],
         "log_turn_numbers": log_turn_numbers(log) if game_obj.get("is_debug_room") else log_turn_numbers(log)[-200:],
         "review_round_id": game_obj.get("member_kifu_round_id") if game_obj.get("is_debug_room") else None,
+        "showcase_round_id": (
+            game_obj.get("last_completed_kifu_round_id")
+            if finished and game_obj.get("member_kifu_round_id") == game_obj.get("last_completed_kifu_round_id")
+            and _can_showcase_kifu(game_id, game_obj, client_id, member_token) else None
+        ),
         "finished": finished,
         "winner": winner,
         "player_names": player_names,
@@ -4225,6 +4236,8 @@ def _preserve_match_progress(new_game: dict, old_game: dict) -> None:
     new_game["last_completed_kifu"] = copy.deepcopy(
         old_game.get("last_completed_kifu")
     )
+    new_game["last_completed_kifu_round_id"] = old_game.get("last_completed_kifu_round_id")
+    new_game["last_completed_kifu_public_clients"] = old_game.get("last_completed_kifu_public_clients", ())
     if "achievement_match" in old_game:
         new_game["achievement_match"] = copy.deepcopy(old_game["achievement_match"])
 
@@ -5185,6 +5198,7 @@ def _handle_round_finish(game: Dict[str, Any], state: GoitaState, action: Tuple[
                 msg = f"Round finished. winner={winner}, gained={round_score}, total_score={game['total_team_score']}"
                 game["log"].append(msg)
             game["last_completed_kifu"] = _research_kifu_snapshot(game, state)
+            game["last_completed_kifu_round_id"] = game.get("member_kifu_round_id")
             game["last_completed_kifu_public_clients"] = _public_kifu_round_clients(game)
             _record_game_achievements(game)
             if _practice_replay_is_supported(game):
@@ -8186,6 +8200,8 @@ def list_rooms(viewer_game_id: str = "", client_id: str = ""):
             "spectator_count": spectator_count,
             "people_count": len(human_set) + spectator_count,
             "seats": seats_info,
+            **({"avatar_names": {seat: pn.get(seat, "") for seat in human_set}}
+               if gid in MAIN_GIDS and not data.get("password") and not data.get("hidden_from_lobby") else {}),
             "is_started": bool(data.get("is_started", False)),
             "total_team_score": dict(data.get("total_team_score", {"AC": 0, "BD": 0})),
         }
@@ -11474,6 +11490,31 @@ def _remember_chat_board_stamp(
     return event
 
 
+@app.post("/games/{game_id}/hall_chat")
+async def post_hall_chat(game_id: str, req: HallChatRequest, request: Request):
+    require_member_origin(request)
+    game = GAMES.get(game_id)
+    hall_tables = (MAIN_GIDS - {MEETING_ROOM_GID}) | frozenset(GATHERING_TABLE_IDS)
+    if (game_id not in hall_tables or not game or game.get("password")
+            or game.get("hidden_from_lobby") or game.get("trace_mode")):
+        raise HTTPException(404, "会場の対局卓が見つかりません。")
+    seat = _validate_seat(req.seat, name="seat")
+    _require_human_seat_owner(game, seat, req.client_id)
+    if not manager.client_connections.get((game_id, req.client_id)):
+        raise HTTPException(403, "卓に接続してから送信してください。")
+    message = _sanitize_chat_message(req.message)
+    if not message:
+        raise HTTPException(400, "メッセージを入力してください。")
+    now = time.monotonic()
+    last_sent = game.setdefault("hall_chat_last_sent", {})
+    if now - last_sent.get(seat, float("-inf")) < 1:
+        raise HTTPException(429, "少し待ってから送信してください。")
+    last_sent[seat] = now
+    payload = {"type": "hall_chat", "room_id": game_id, "seat": seat, "message": message}
+    await asyncio.gather(*(manager._broadcast_payload(channel, payload) for channel in (*hall_tables, "lobby")))
+    return {"ok": True}
+
+
 @app.post("/games/{game_id}/chat")
 async def post_chat_message(game_id: str, req: ChatRequest, request: Request = None):
     if _is_main_game_id(game_id):
@@ -12026,6 +12067,28 @@ def get_beginner_recommendation(game_id: str, player: str = "A", client_id: str 
     }
 
 
+def _can_showcase_kifu(game_id, game, client_id, member_token):
+    return bool(
+        member_token and client_id in game.get("last_completed_kifu_public_clients", ())
+        and any(
+            _achievement_socket_token(connection) == member_token
+            for connection in tuple(manager.client_connections.get((game_id, client_id), ()))
+        )
+    )
+
+
+def _public_kifu_round_snapshot(request: Request, game_id: str, round_id: str, client_id: str) -> Dict[str, Any]:
+    game = GAMES.get(game_id)
+    if (game_id not in MAIN_GIDS or not game or game.get("password")
+            or game.get("hidden_from_lobby") or game.get("trace_mode")
+            or not _can_showcase_kifu(game_id, game, client_id, request.cookies.get(MEMBER_COOKIE, ""))):
+        raise HTTPException(403, "公開部屋で自分が対局した局を紹介できます。")
+    snapshot = game.get("last_completed_kifu")
+    if not snapshot or round_id != game.get("last_completed_kifu_round_id"):
+        raise HTTPException(409, "紹介できる局が切り替わりました。最新の局を選んでください。")
+    return dict(snapshot, public_showcase_eligible=True)
+
+
 def _member_kifu_snapshot(request: Request, game_id: str, anonymous: bool, *, client_id: str = "") -> Dict[str, Any]:
     game = GAMES.get(game_id)
     if game is None:
@@ -12041,11 +12104,8 @@ def _member_kifu_snapshot(request: Request, game_id: str, anonymous: bool, *, cl
     if not bool(getattr(state, "finished", False)):
         raise HTTPException(409, "棋譜は終局後に保存できます")
     snapshot = copy.deepcopy(game.get("last_completed_kifu")) or _research_kifu_snapshot(game, state)
-    token = request.cookies.get(MEMBER_COOKIE, "")
-    connections = list(manager.client_connections.get((game_id, client_id), ()))
-    snapshot["public_showcase_eligible"] = bool(
-        token and client_id in game.get("last_completed_kifu_public_clients", ())
-        and any(_achievement_socket_token(connection) == token for connection in connections)
+    snapshot["public_showcase_eligible"] = _can_showcase_kifu(
+        game_id, game, client_id, request.cookies.get(MEMBER_COOKIE, ""),
     )
     if anonymous:
         snapshot["player_names"] = {seat: f"プレイヤー{seat}" for seat in ALL_SEATS}
@@ -12057,7 +12117,9 @@ app.include_router(create_member_kifu_router(
     MEMBER_KIFU_STORE, _member_kifu_snapshot, _parse_research_kifu_text,
     persistent=MEMBER_PERSISTENT,
 ))
-app.include_router(create_public_kifu_router(MEMBER_KIFU_STORE, _require_member_admin))
+app.include_router(create_public_kifu_router(
+    MEMBER_KIFU_STORE, _require_member_admin, round_snapshot=_public_kifu_round_snapshot,
+))
 
 
 @app.post("/api/member/kifu/{record_id}/share")

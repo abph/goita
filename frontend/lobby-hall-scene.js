@@ -85,6 +85,7 @@ export class HallScene {
     }
     this.panelData = panels;
     this.paintPanels();
+    this.paintNameplate(this.avatarName, panels.localName);
     for (const room of rooms) {
       const table = this.tables.get(room.id);
       table.board.material = room.started ? this.materials.liveBoard : this.materials.board;
@@ -95,6 +96,7 @@ export class HallScene {
         chair.cushion.material = status === "empty" ? this.materials.free : this.materials.occupied;
         chair.player.visible = status === "human";
         chair.robot.visible = status === "ai";
+        this.paintNameplate(chair.nameplate, status === "human" ? room.avatarNames?.[seat] : "");
       }
     }
     this.setBoards(snapshots, false);
@@ -194,6 +196,8 @@ export class HallScene {
     this.avatar.position.set(0, 0, this.depth / 2 - 2.04);
     this.avatar.rotation.y = this.yaw;
     this.scene.add(this.avatar);
+    this.avatarName = this.sign([0, 1.35, 0], [1.35, 0.21], true, [512, 80]);
+    this.avatar.add(this.avatarName.mesh);
   }
 
   box(parent, size, position, name) {
@@ -221,9 +225,9 @@ export class HallScene {
     this.bind(board, tableTarget);
     this.bind(center, tableTarget);
     this.obstacles.push([x, z, 1.45, 1.12]);
-    const sign = this.sign([x, 1.83, z], [1.85, 0.32], true);
+    const sign = this.sign([x, 2.71, z], [1.85, 0.32], true);
     this.bind(sign.mesh, tableTarget);
-    const score = this.sign([x, 1.48, z], [1.43, 0.25], true);
+    const score = this.sign([x, 2.37, z], [1.43, 0.25], true);
     const tiles = new THREE.Group();
     tiles.position.set(x, 1.105, z);
     this.scene.add(tiles);
@@ -259,8 +263,9 @@ export class HallScene {
       turn.rotation.x = -Math.PI / 2;
       turn.position.y = 0.024;
       turn.visible = false;
-      chair.add(player, robot, turn);
-      seats.set(seat, { cushion, player, robot, turn });
+      const nameplate = this.sign([0, 1.52, -0.10], [1.35, 0.21], true, [512, 80]);
+      chair.add(player, robot, turn, nameplate.mesh);
+      seats.set(seat, { cushion, player, robot, turn, nameplate });
       this.obstacles.push([x + dx, z + dz, 0.43, 0.43]);
     }
     this.tables.set(id, { board, seats, sign, score, tiles, pieces: new Map(), round: null });
@@ -399,6 +404,83 @@ export class HallScene {
       signText(context, footer, 30, 631, width - 60);
     }
     sign.texture.needsUpdate = true;
+  }
+
+  paintNameplate(sign, value) {
+    const name = String(value ?? "").trim();
+    if (sign.key === name) return;
+    sign.key = name;
+    if (!name) return;
+    const {width, height} = sign.canvas;
+    const context = sign.canvas.getContext("2d");
+    context.clearRect(0, 0, width, height);
+    context.font = "700 46px system-ui, sans-serif";
+    const labelWidth = Math.min(width, context.measureText(name).width + 42);
+    context.fillStyle = "#183f46e8";
+    context.fillRect((width - labelWidth) / 2, 4, labelWidth, height - 8);
+    context.fillStyle = "#fff";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    signText(context, name, width / 2, height / 2, width - 36);
+    sign.mesh.material.transparent = true;
+    sign.mesh.material.depthWrite = false;
+    sign.texture.needsUpdate = true;
+  }
+
+  showChatBubble(roomId, seat, message) {
+    const chair = this.tables?.get(roomId)?.seats.get(seat);
+    if (!chair || !message) return;
+    if (!chair.chatBubble) {
+      chair.chatBubble = this.sign([0, 1.94, -0.10], [1.92, 0.58], true, [660, 200]);
+      chair.player.parent.add(chair.chatBubble.mesh);
+      chair.chatBubble.mesh.material.transparent = true;
+      chair.chatBubble.mesh.material.depthWrite = false;
+    }
+    const bubble = chair.chatBubble;
+    const {width, height} = bubble.canvas;
+    const context = bubble.canvas.getContext("2d");
+    context.clearRect(0, 0, width, height);
+    context.font = "600 29px system-ui, sans-serif";
+    const lines = [];
+    let line = "";
+    for (const character of message) {
+      if (line && context.measureText(line + character).width > width - 48) {
+        lines.push(line);
+        line = "";
+      }
+      line += character;
+    }
+    if (line) lines.push(line);
+    const rows = lines.slice(0, 4);
+    const bubbleWidth = Math.max(105, Math.min(width - 4, 44 + Math.max(...rows.map(row => context.measureText(row).width))));
+    const left = (width - bubbleWidth) / 2;
+    const top = height - 20 - (rows.length * 37 + 21);
+    context.fillStyle = "#fffdf6";
+    context.strokeStyle = "#36565a";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.roundRect(left, top, bubbleWidth, height - 20 - top, 17);
+    context.fill();
+    context.stroke();
+    context.beginPath();
+    context.moveTo(width / 2 - 14, height - 21);
+    context.lineTo(width / 2, height - 4);
+    context.lineTo(width / 2 + 14, height - 21);
+    context.fill();
+    context.stroke();
+    context.fillStyle = "#183f46";
+    context.textBaseline = "middle";
+    rows.forEach((row, index) => {
+      signText(context, index === 3 && lines.length > 4 ? row + "…" : row, left + 20, top + 27 + index * 37, bubbleWidth - 40);
+    });
+    bubble.active = true;
+    bubble.texture.needsUpdate = true;
+    clearTimeout(bubble.timer);
+    bubble.timer = setTimeout(() => {
+      bubble.active = false;
+      this.scheduleFrame();
+    }, 8000);
+    this.scheduleFrame();
   }
 
   paintPanels() {
@@ -777,9 +859,15 @@ export class HallScene {
     if (!this.scene) return;
     const table = this.tables.get(this.sitting?.roomId);
     this.avatar.visible = !table;
+    this.avatarName.mesh.visible = Boolean(this.avatarName.key);
     for (const entry of this.tables.values()) {
       entry.sign.mesh.visible = entry !== table;
       entry.score.mesh.visible = entry !== table && entry.round !== null;
+      for (const [seat, chair] of entry.seats) {
+        const isOwnSeat = entry === table && seat === this.sitting.seat;
+        chair.nameplate.mesh.visible = Boolean(chair.nameplate.key) && !isOwnSeat;
+        if (chair.chatBubble) chair.chatBubble.mesh.visible = chair.chatBubble.active && chair.player.visible && !isOwnSeat;
+      }
     }
     if (table) {
       const [, x, z] = SEATS.find(([seat]) => seat === this.sitting.seat);
@@ -827,6 +915,7 @@ export class HallScene {
       material.dispose();
     }
     for (const sign of this.signs || []) {
+      clearTimeout(sign.timer);
       sign.texture.dispose();
       sign.mesh.material.dispose();
     }

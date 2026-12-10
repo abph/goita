@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=5" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210look" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210showcase" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5944,6 +5944,14 @@
           <p class="hall-view-help">右ドラッグで視点を動かす</p>
           <button class="hall-reset-view hall-control" type="button">盤面に戻す</button>
           <button class="hall-leave-seat hall-control" type="button">会場を歩く</button>
+          <form class="hall-chat-form">
+            <label for="hallChatMessage">会場チャット</label>
+            <div class="hall-chat-entry">
+              <input id="hallChatMessage" name="message" maxlength="80" required autocomplete="off">
+              <button class="hall-control" type="submit">送信</button>
+            </div>
+            <p class="hall-chat-status" role="status"></p>
+          </form>
         </div>
       </aside>
     </div>
@@ -6258,6 +6266,7 @@
 
         <div class="btns" style="margin-top:0;">
           <button onclick="startNewGame(false)" id="btnNewGame" style="display:none; font-weight:900;"></button>
+          <button type="button" id="btnRoundShowcase" onclick="openRoundShowcase()" hidden>この局を紹介する</button>
           <button onclick="returnFromPracticeReplay()" id="btnPracticeReturn" style="display:none; font-weight:900;">元のゲームに戻る</button>
           <button onclick="practiceReplayAction('start')" id="btnPracticeReplay" style="display:none; font-weight:900;">もう一度練習する</button>
           <button onclick="openPracticeScenePicker()" id="btnPracticeScene" style="display:none; font-weight:900;">場面を指定して練習する</button>
@@ -7605,8 +7614,8 @@
 <script src="/static/score-rooms.js?v=20260911a"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261210look"></script>
-<script src="/static/i18n.js?v=20261210look"></script>
+<script src="/static/i18n-en.js?v=20261210showcase"></script>
+<script src="/static/i18n.js?v=20261210showcase"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -10505,6 +10514,8 @@ function connectWS(targetGid) {
             const data = JSON.parse(event.data);
             if (data.type === "member_kifu_auto") {
                 window.goitaMembers?.automaticKifuResult(data);
+            } else if (data.type === "hall_chat") {
+                lobbyHall?.showChat(data);
             } else if (data.type === "board_stamp" && targetGid === gid) {
                 syncLiveBoardStamps([data.board_stamp]);
             } else if (data.type === "update") {
@@ -11877,6 +11888,7 @@ function gatheringLobbyRooms(event) {
             is_private: false,
             requires_password: false,
             seats,
+            avatar_names: Object.fromEntries(Object.entries(playerNames).filter(([seat, name]) => name && !aiSeats.has(seat))),
             is_started: !!table.is_started,
             total_team_score: table.total_team_score || {AC: 0, BD: 0},
             gathering_table_status: table.status || "idle",
@@ -12261,7 +12273,7 @@ function syncLobbyHallMatch(state) {
             ? `${uiText("手番")} · ${state.turn} ${board.names[state.turn] || ""}`.trimEnd()
             : uiText("開始待ち");
     lobbyHall.setMatch({
-        room: {...room, seats, names: board.names, started: board.isStarted},
+        room: {...room, seats, names: board.names, avatarNames: state.player_names || {}, started: board.isStarted},
         board,
     }, isSpectator() ? "" : mySeat,
     state.is_started && !state.finished && lastMove?.type === "pass"
@@ -12301,6 +12313,7 @@ function lobbyHallKifuSnapshot(payload) {
 function syncLobbyHall() {
     lobbyHall?.update({
         rooms: lobbyHallRooms,
+        localName: personalSettings.playerName || "",
         eventActive: latestGatheringEvent?.enabled === true,
         people: lobbySitePeople,
         peopleRows: lobbySitePeople.map(person => [
@@ -12323,7 +12336,7 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210look");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261210showcase");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
@@ -12358,6 +12371,18 @@ async function openLobbyHall(button) {
                     renderKifu: (payload, container) => renderResearchKifuBoard(payload, {container}),
                     kifuSnapshot: lobbyHallKifuSnapshot,
                     openContact: () => openSiteInfo("contact"),
+                    sendChat: async (room, message) => {
+                        if (gid !== room || isSpectator()) throw new Error("卓に着席してから送信してください。");
+                        const response = await fetch(`/games/${encodeURIComponent(room)}/hall_chat`, {
+                            method: "POST",
+                            headers: {"Content-Type": "application/json", "X-Goita-Member": "1"},
+                            body: JSON.stringify({seat: mySeat, client_id: clientId, message}),
+                        });
+                        if (!response.ok) {
+                            const data = await response.json().catch(() => ({}));
+                            throw new Error(typeof data.detail === "string" ? data.detail : "チャットの送信に失敗しました。");
+                        }
+                    },
                     refreshBoards: refreshLobbyPublicPixelBoards,
                     ads: window.goitaRegionalAds?.wall,
                 });
@@ -12413,8 +12438,10 @@ async function fetchRoomList() {
                 id: room.game_id,
                 name: roomNameForDisplay(room.owner_name),
                 names: room.seats,
+                avatarNames: room.avatar_names || {},
                 seats: Object.fromEntries(["A", "B", "C", "D"].map(seat => [
-                    seat, room.seats[seat] === "Empty" ? "empty" : room.seats[seat] === "AI" ? "ai" : "human",
+                    seat, Object.hasOwn(room.avatar_names || {}, seat) ? "human"
+                        : room.seats[seat] === "Empty" ? "empty" : room.seats[seat] === "AI" ? "ai" : "human",
                 ])),
                 started: room.is_started === true || room.gathering_table_status === "playing",
                 gathering: room.is_gathering_table === true,
@@ -15004,6 +15031,13 @@ function isCurrentClientHost() {
     return !Array.isArray(ownedSeats) || ownedSeats.includes("A");
 }
 
+function openRoundShowcase() {
+    if (!latestState?.finished || !latestState.showcase_round_id || !window.goitaMembers?.canSaveKifu()) return;
+    void window.goitaPublicKifu.openRoundSubmission({
+        game_id: gid, client_id: clientId, round_id: latestState.showcase_round_id,
+    });
+}
+
 function updateRoomUI() {
     const isMain = isMainRoomId(gid);
     const isHost = isCurrentClientHost();
@@ -15012,6 +15046,9 @@ function updateRoomUI() {
     const presetDetails = document.getElementById("presetHandsDetails");
     const actionsDetails = document.getElementById("actionsDetails"); 
     const btnNewGame = document.getElementById("btnNewGame");
+    const roundShowcase = document.getElementById("btnRoundShowcase");
+    const canShowcase = latestState?.finished === true && Boolean(latestState.showcase_round_id)
+        && window.goitaMembers?.canSaveKifu() === true;
     const forceResetSettingsRow = document.getElementById("forceResetSettingsRow");
     const resetAllSeatsSettingsRow = document.getElementById("resetAllSeatsSettingsRow");
     const settingsBtn = document.getElementById("roomSettingsBtn");
@@ -15035,7 +15072,8 @@ function updateRoomUI() {
     ) ? "" : "none";
     if (forceResetSettingsRow) forceResetSettingsRow.style.display = (isHost && latestState && !latestState.finished) ? "block" : "none";
     if (resetAllSeatsSettingsRow) resetAllSeatsSettingsRow.style.display = (isHost && PRIVATE_ROOM_IDS.has(gid)) ? "block" : "none";
-    if (hostControlsPanel) hostControlsPanel.style.display = isHost ? "block" : "none";
+    if (roundShowcase) roundShowcase.hidden = !canShowcase;
+    if (hostControlsPanel) hostControlsPanel.style.display = isHost || canShowcase ? "block" : "none";
     if (dealerDetails) dealerDetails.style.display = isHost ? "block" : "none";
     if (presetDetails) presetDetails.style.display = (!isMain && isHost) ? "block" : "none";
     if (actionsDetails) actionsDetails.style.display = showActions ? "block" : "none";
@@ -20267,7 +20305,7 @@ window.addEventListener("load", async ()=>{
   showLobbyWelcomeToast();
 });
 </script>
-<script src="/static/public-kifu.js?v=20261210seated"></script>
+<script src="/static/public-kifu.js?v=20261210showcase"></script>
 <script src="/static/vrcSoloCoop.js?v=20261021mixed"></script>
 </body>
 </html>

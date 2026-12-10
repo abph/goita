@@ -32,6 +32,7 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
     original = dict(payload)
     room_id = game_app.MAIN_GID
     game = {"state": SimpleNamespace(finished=True), "last_completed_kifu": payload,
+            "last_completed_kifu_round_id": "completed-round",
             "human_seats": {"A": "browser-member", "B": "replacement", "C": "inactive"},
             "achievement_round_roster": {"A": "browser-member", "B": "original-B", "C": "inactive"},
             "achievement_actors": {"A", "B"}, "ai_seats": ["D"]}
@@ -46,7 +47,9 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
 
     app = FastAPI()
     app.include_router(create_member_kifu_router(library, game_app._member_kifu_snapshot, game_app._parse_research_kifu_text))
-    app.include_router(create_public_kifu_router(library, game_app._require_member_admin))
+    app.include_router(create_public_kifu_router(
+        library, game_app._require_member_admin, round_snapshot=game_app._public_kifu_round_snapshot,
+    ))
     admin_token = game_app._admin_session_token(int(time.time()) + 300)
 
     async def flow():
@@ -59,6 +62,8 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             url = "/api/public-kifu"
             admin_url = "/admin/api/public-kifu"
             post_data = {"highlight": "teamwork", "confirmed": True}
+            live_url = "/api/member/showcase/round"
+            round_target = {"game_id": room_id, "round_id": "completed-round", "client_id": "browser-member"}
 
             viewer = (await client.post(save_url, headers=other, json={"game_id": room_id, "client_id": "browser-member"})).json()["record"]
             assert viewer["payload"]["public_showcase_eligible"] is False
@@ -96,6 +101,15 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert public["payload"] == preview
             assert set(preview) == {"anonymous", "dealer", "winner", "gained_score", "score_before", "score_after", "hand", "moves"}
             assert preview["score_before"] == {"AC": 0, "BD": 0}
+            assert (await client.post(f"{live_url}/preview", json=round_target)).status_code == 401
+            assert (await client.post(f"{live_url}/preview", headers=other, json=round_target)).status_code == 403
+            assert (await client.post(f"{live_url}/preview", headers=member,
+                                      json=dict(round_target, round_id="different-round"))).status_code == 409
+            direct_preview = await client.post(f"{live_url}/preview", headers=member, json=round_target)
+            assert direct_preview.status_code == 200
+            assert direct_preview.json()["payload"] == preview
+            assert (await client.post(live_url, headers=member,
+                                      json=dict(round_target, **post_data))).status_code == 409
             text = json.dumps(public, ensure_ascii=False)
             for secret in ("publisher", "room-identifier", "PRIVATE", saved["id"], payload["player_names"]["B"], "move_times"):
                 assert secret not in text
@@ -139,6 +153,19 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             published = (await client.get(f"{url}/{post_id}")).json()["post"]
             assert published["title"] == "相方との連携" and published["description"] == ""
             assert (await client.delete(f"/api/member/showcase/{post_id}", headers=member)).status_code == 200
+            next_game = dict(game, state=SimpleNamespace(finished=False), member_kifu_round_id="next-round")
+            game_app._preserve_match_progress(next_game, game)
+            monkeypatch.setitem(game_app.GAMES, room_id, next_game)
+            assert (await client.post(live_url, headers=member,
+                                      json=dict(round_target, **{**post_data, "confirmed": False}))).status_code == 400
+            records_before = library.list(member_token)
+            direct_post = await client.post(live_url, headers=member, json=dict(round_target, **post_data))
+            assert direct_post.status_code == 200
+            direct_id = direct_post.json()["id"]
+            assert (await client.get(f"{url}/{direct_id}")).json()["post"]["payload"] == preview
+            assert library.list(member_token) == records_before
+            assert (await client.delete(f"/api/member/showcase/{direct_id}", headers=member)).status_code == 200
+            monkeypatch.setitem(game_app.GAMES, room_id, game)
             assert (await client.get(f"{url}/{post_id}")).status_code == 404
             assert (await client.put(like_url, headers=member, json=add_like)).status_code == 404
             with members._db() as db:
