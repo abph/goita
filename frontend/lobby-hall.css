@@ -115,7 +115,48 @@ body.hall-playing #gameView { display: none !important; }
 .hall-room-list button { text-align: left; overflow-wrap: anywhere; }
 .hall-match, .hall-hand-controls, .hall-match-heading { display: none; }
 .hall-playing .hall-match, .hall-playing .hall-hand-controls { display: block; }
-.hall-playing .hall-match-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 4px; font-size: 14px; }
+.hall-seat-label { font-size: 13px; color: #445d5b; }
+.hall-playing .hall-match-heading {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  box-sizing: border-box;
+  gap: 14px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: #153a3bed;
+  box-shadow: 0 2px 6px #10282830;
+  color: white;
+  white-space: nowrap;
+  font-size: clamp(13px, 1.4vw, 16px);
+  pointer-events: none;
+}
+.hall-match-title { overflow: hidden; text-overflow: ellipsis; }
+.hall-match-heading .hall-match-score { color: #ffdf80; }
+.hall-own-turn {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  width: 30px;
+  height: 24px;
+  background: #213839;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  font-size: 0;
+}
+.hall-own-turn::after {
+  content: "";
+  position: absolute;
+  inset: 3px 5px 5px;
+  background: #ffd958;
+  clip-path: inherit;
+}
 .hall-playing .hall-detail-close, .hall-playing .hall-detail, .hall-playing .hall-help,
 #lobbyHall .hall-match-seats #btnSpectator { display: none; }
 .hall-playing .hall-stage { height: clamp(260px, 57vh, 490px); }
@@ -124,6 +165,20 @@ body.hall-playing #gameView { display: none !important; }
 .hall-match .hall-view-help { margin-top: 12px; }
 .hall-reset-view { margin-right: 5px; }
 .hall-chat-form { margin-top: 14px; }
+.hall-walk-chat {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: min(460px, calc(100% - 24px));
+  box-sizing: border-box;
+  background: #153a3bf2;
+  color: white;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.hall-walk-chat label { display: block; font-size: 13px; margin-bottom: 6px; }
+.hall-stage:has(.hall-walk-chat:not([hidden])) canvas { pointer-events: none; }
 .hall-chat-form label { display: block; margin-bottom: 4px; font-size: 12px; }
 .hall-chat-entry { display: flex; gap: 4px; }
 .hall-chat-entry .chat-stamp-button { flex: none; padding: 0; width: 34px; font-size: 21px; }
@@ -151,7 +206,7 @@ body.hall-playing #gameView { display: none !important; }
 #btnRoundShowcase[hidden] { display: none; }
 .hall-match-seats .seat-btn { min-width: 44px; }
 #lobbyHall #hostControlsPanel { padding: 0; margin: 10px 0 0; border: 0; background: none; }
-.hall-hand-controls { padding: 8px 12px; border-top: 1px solid #d9e0dd; }
+.hall-hand-controls { position: relative; padding: 8px 12px; border-top: 1px solid #d9e0dd; }
 #lobbyHall .hall-hand-controls .hands-area { margin: 0; }
 #lobbyHall .hall-hand-controls .hint { margin: 6px 0 0; }
 .hall-round-overlay { pointer-events: none; }

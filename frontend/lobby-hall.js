@@ -3,7 +3,7 @@ const WALLS = [
 ];
 const SEATS = ["A", "B", "C", "D"];
 
-export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, refreshBoards, kifuSnapshot, sendChat, fillStamps, sendPresence, ads }) {
+export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, openDiscord, refreshBoards, kifuSnapshot, sendChat, fillStamps, sendPresence, ads }) {
   // The lobby is hidden by enterRoom while the dialog stays open.
   document.body.append(dialog);
   const stage = dialog.querySelector(".hall-stage");
@@ -18,6 +18,11 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   const matchTitle = dialog.querySelector(".hall-match-title");
   const matchStatus = dialog.querySelector(".hall-match-status");
   const matchScore = dialog.querySelector(".hall-match-score");
+  const seatLabel = dialog.querySelector(".hall-seat-label");
+  const ownTurn = dialog.querySelector(".hall-own-turn");
+  const walkForm = dialog.querySelector(".hall-walk-chat");
+  const walkInput = walkForm.elements.message;
+  let voiceCount = null;
   const leaveButton = dialog.querySelector(".hall-leave-seat");
   const resetViewButton = dialog.querySelector(".hall-reset-view");
   const viewHelp = dialog.querySelector(".hall-view-help");
@@ -214,6 +219,13 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
         url: true,
       },
       contact: t("E（またはクリック）でお問い合わせ"),
+      discord: {
+        title: t("Discordで会話しましょう！"),
+        lines: [t("ボイスチャットを使いながら"), t("みんなでごいたを楽しみませんか？")],
+        welcome: t("初心者歓迎！"),
+        voice: voiceCount > 0 ? t("いま、Discordのボイスチャットに{count}人います。").replace("{count}", voiceCount) : "",
+        action: t("E（またはクリック）で参加する"),
+      },
     }, boardSnapshots());
   }
 
@@ -241,7 +253,13 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   }
 
   function targetedAction(target) {
-    if (!target || playingRoom) return null;
+    if (!target || playingRoom || !walkForm.hidden) return null;
+    if (target.kind === "discord") {
+      return { hint: t("E（またはクリック）で参加する"), run: () => {
+        renderer?.unlock();
+        openDiscord();
+      } };
+    }
     if (target.kind === "players") {
       return renderer?.playerPages > 1 ? { hint: t("E（またはクリック）で次のページ") } : null;
     }
@@ -293,7 +311,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   function showLock(locked) {
     if (!locked) unlockedAt = performance.now();
     if (locked && selected.kind === "table") activate({kind: "rooms"});
-    lockButton.hidden = locked || !!playingRoom;
+    lockButton.hidden = locked || !!playingRoom || !walkForm.hidden;
     reticle.hidden = !locked || !!playingRoom;
     if (locked) status.hidden = true;
     else showAim(null);
@@ -306,6 +324,9 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   }
 
   function translateControls() {
+    walkForm.querySelector("label").textContent = t("3D会場のみんなに発言　Enterで送信・Escで取消");
+    walkForm.querySelector("button").textContent = t("送信");
+    ownTurn.setAttribute("aria-label", t("あなたの手番です"));
     detailClose.textContent = t("閉じる");
     stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
     lockButton.textContent = t("会場をクリックして操作を開始");
@@ -332,6 +353,45 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     if (sendPresence("watch")) publishPose();
   }
 
+  function startWalkChat() {
+    if (!renderer || playingRoom || joining || !dialog.open || !walkForm.hidden) return;
+    walkForm.hidden = false;
+    renderer.unlock();
+    walkInput.focus({preventScroll: true});
+  }
+
+  function finishWalkChat() {
+    walkForm.hidden = true;
+    walkInput.value = "";
+    lockButton.hidden = false;
+    void renderer?.lock();
+  }
+
+  function walkChatRejected() {
+    if (!dialog.open || playingRoom) return;
+    status.textContent = t("発言できませんでした。会場で歩ける状態で、少し待ってから送信してください。");
+    status.hidden = false;
+  }
+
+  walkForm.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      finishWalkChat();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      walkForm.requestSubmit();
+    }
+  });
+  walkForm.addEventListener("submit", event => {
+    event.preventDefault();
+    const text = walkInput.value.trim();
+    if (walkForm.hidden || !text || playingRoom) return;
+    if (sendPresence("chat:" + text)) finishWalkChat();
+    else walkChatRejected();
+  });
+
   async function join(roomId, seat = "") {
     const room = data.rooms.find(item => item.id === roomId);
     if (!dialog.open || joining || playingRoom || !room) return;
@@ -353,7 +413,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       showLock(false);
       dialog.classList.add("hall-playing");
       leaveButton.disabled = true;
-      matchTitle.textContent = `${t(room.name)} · ${seat}`;
+      matchTitle.textContent = t(room.name);
+      seatLabel.textContent = seat;
       matchStatus.textContent = "";
       matchScore.textContent = "";
       if (!await enter(room, seat)) {
@@ -372,6 +433,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     if (!playingRoom) return;
     playingRoom = "";
     match = null;
+    ownTurn.hidden = true;
+    seatLabel.textContent = "";
     selected = {kind: "rooms"};
     chatInput.value = "";
     chatStatus.textContent = "";
@@ -406,6 +469,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     clearInterval(adTimer);
     clearInterval(presenceTimer);
     if (renderer) sendPresence("leave");
+    walkForm.hidden = true;
+    walkInput.value = "";
     adRequest?.abort();
     kifuRequest?.abort();
     postRequest?.abort();
@@ -487,7 +552,9 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   });
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
-    if (!stampPicker.hidden) {
+    if (!walkForm.hidden) {
+      finishWalkChat();
+    } else if (!stampPicker.hidden) {
       hideStamps();
       stampButton.focus();
     } else if (renderer?.locked) renderer.unlock();
@@ -513,13 +580,14 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       renderPanel();
       void refreshKifu();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261211wall");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261211social");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),
           onAim: showAim,
           onLockChange: showLock,
           onLockError: showLockError,
+          onChat: startWalkChat,
         });
         renderer.setEyeHeight(Number(eyeHeight.value));
         renderPanel();
@@ -549,8 +617,17 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     close: closeHall,
     endPlay,
     resumePresence,
-    showWalkers(walkers) {
-      if (dialog.open) renderer?.setWalkers(walkers);
+    walkChatRejected,
+    setVoiceCount(count) {
+      const next = Number.isInteger(count) && count > 0 ? count : null;
+      if (voiceCount === next) return;
+      voiceCount = next;
+      if (dialog.open) updateScene();
+    },
+    showWalkers(walkers, bubbles = []) {
+      if (!dialog.open || !renderer) return;
+      renderer.setWalkers(walkers);
+      for (const [id, message] of bubbles) renderer.showWalkerBubble(id, message);
     },
     showChat({room_id, seat, message}) {
       if (dialog.open) renderer?.showChatBubble(room_id, seat, message);
@@ -562,9 +639,9 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       const name = seat && (data.localName || next.room.avatarNames[seat]);
       chatForm.hidden = !seat;
       if (!seat) hideStamps();
-      matchTitle.textContent = seat
-        ? `${t(next.room.name)} · ${seat}${name ? ` ${name}` : ""}`
-        : t(next.room.name);
+      matchTitle.textContent = t(next.room.name);
+      seatLabel.textContent = seat ? `${seat}${name ? ` · ${name}` : ""}` : "";
+      ownTurn.hidden = !(seat && next.board.isStarted && !next.board.finished && next.board.turn === seat);
       if (matchStatus.textContent !== result) matchStatus.textContent = result;
       const {AC, BD} = next.board.scores;
       matchScore.textContent = `AC ${AC} / BD ${BD}`;

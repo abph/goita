@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=20261211byline" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211wall" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211social" />
   <link rel="stylesheet" href="/static/broadcast.css?v=20261211" />
   <title>そろうごいた</title>
   <style>
@@ -5884,7 +5884,7 @@
      <div id="lobbyPublicRoomsPanel" class="lobby-room-panel" role="tabpanel" aria-labelledby="lobbyPublicRoomsTab">
       <div class="public-kifu-room-intro">
         <p id="lobbyPublicRoomsDescription" class="lobby-room-panel-description">誰でも自由に参加・観戦できる対局室です。</p>
-        <button id="openLobbyHallButton" type="button" aria-haspopup="dialog" aria-controls="lobbyHall" onclick="openLobbyHall(this)">3D会場を歩く</button>
+        <button id="openLobbyHallButton" type="button" aria-haspopup="dialog" aria-controls="lobbyHall" onclick="openLobbyHall(this)"><span>3D会場を歩く</span><span id="lobbyHallCount" data-i18n-ignore></span></button>
       </div>
       <div id="gatheringLobbyStage" class="gathering-lobby-stage">
       <div id="gatheringLobbyCompact" class="gathering-lobby-compact" hidden>
@@ -5941,11 +5941,8 @@
     <header class="hall-header">
       <div>
         <h2 id="lobbyHallTitle">どこかの集会室</h2>
-        <p class="hall-help">WASDで移動、マウスで視点移動、E（またはクリック）で操作、Escでカーソルに戻ります。</p>
-        <div class="hall-match-heading" data-i18n-ignore>
-          <strong class="hall-match-title"></strong>
-          <span class="hall-match-score"></span>
-        </div>
+        <p class="hall-help">WASDで移動、マウスで視点移動、E（またはクリック）で操作、Yでチャット、Escでカーソルに戻ります。</p>
+        <div class="hall-seat-label" data-i18n-ignore></div>
       </div>
       <label class="hall-eye-height"><span>目線の高さ</span>
         <input type="range" min="1.40" max="2.65" step="0.05" value="2.05">
@@ -5956,6 +5953,17 @@
     <div class="hall-layout" data-i18n-ignore>
       <div class="hall-stage">
         <canvas tabindex="0" aria-label="3D会場を歩く"></canvas>
+        <div class="hall-match-heading">
+          <strong class="hall-match-title"></strong>
+          <span class="hall-match-score"></span>
+        </div>
+        <form class="hall-walk-chat" hidden>
+          <label for="hallWalkMessage"></label>
+          <div class="hall-chat-entry">
+            <input id="hallWalkMessage" name="message" maxlength="80" autocomplete="off" required>
+            <button class="hall-control" type="submit"></button>
+          </div>
+        </form>
         <button type="button" class="hall-lock hall-control primary" hidden>会場をクリックして操作を開始</button>
         <span class="hall-reticle" aria-hidden="true" hidden></span>
         <p class="hall-interaction" role="status" hidden></p>
@@ -5984,7 +5992,7 @@
         </div>
       </aside>
     </div>
-    <div class="hall-hand-controls"></div>
+    <div class="hall-hand-controls"><span class="hall-own-turn" hidden role="img" aria-label="あなたの手番です">▽</span></div>
   </dialog>
   <footer class="lobby-footer">
     <div class="lobby-footer-main">
@@ -7676,8 +7684,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261211stream"></script>
-<script src="/static/i18n.js?v=20261211stream"></script>
+<script src="/static/i18n-en.js?v=20261211social"></script>
+<script src="/static/i18n.js?v=20261211social"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -10623,8 +10631,16 @@ function connectWS(targetGid) {
                 }
             } else if (data.type === "member_kifu_auto") {
                 window.goitaMembers?.automaticKifuResult(data);
+            } else if (data.type === "hall_count") {
+                if (event.target === socket) {
+                    lobbyHallCount = data.count;
+                    lobbyHallCountRevision++;
+                    renderLobbyHallCount();
+                }
             } else if (data.type === "hall_walkers") {
-                if (event.target === socket) lobbyHall?.showWalkers(data.walkers);
+                if (event.target === socket) lobbyHall?.showWalkers(data.walkers, data.bubbles);
+            } else if (data.type === "hall_chat_rejected") {
+                if (event.target === socket) lobbyHall?.walkChatRejected();
             } else if (data.type === "hall_chat") {
                 lobbyHall?.showChat(data);
             } else if (data.type === "board_stamp" && targetGid === gid) {
@@ -12298,6 +12314,7 @@ let lobbyDiscordVoiceCount = null;
 let lobbyDiscordVoicePending = false;
 
 function renderLobbyDiscordVoice() {
+    lobbyHall?.setVoiceCount(lobbyDiscordVoiceEnabled ? lobbyDiscordVoiceCount : null);
     const line = document.getElementById("lobbyDiscordVoiceCount");
     if (!line) return;
     line.hidden = !lobbyDiscordVoiceEnabled || !Number.isInteger(lobbyDiscordVoiceCount) || lobbyDiscordVoiceCount <= 0;
@@ -12331,6 +12348,12 @@ window.setInterval(refreshLobbyDiscordVoice, 45000);
 document.addEventListener("visibilitychange", refreshLobbyDiscordVoice);
 
 let lobbyHall = null;
+let lobbyHallCount = null;
+let lobbyHallCountRevision = 0;
+function renderLobbyHallCount() {
+    const label = document.getElementById("lobbyHallCount");
+    if (Number.isInteger(lobbyHallCount)) label.textContent = uiText("（{count}人）").replace("{count}", lobbyHallCount);
+}
 let lobbyHallRooms = [];
 let lobbyHallLastRefresh = 0;
 let lobbyHallGatheringBoards = [];
@@ -12472,7 +12495,7 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211wall");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211social");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
@@ -12510,6 +12533,10 @@ async function openLobbyHall(button) {
                     },
                     kifuSnapshot: lobbyHallKifuSnapshot,
                     openContact: () => openSiteInfo("contact"),
+                    openDiscord: () => {
+                        trackAnalytics("discord_invite_clicked", {}, "lobby");
+                        window.open(SITE_INFO.discord.link.href, "_blank", "noopener,noreferrer");
+                    },
                     fillStamps: (picker, send) => {
                         for (const stamp of availableChatStamps("lobby")) {
                             appendChatStampChoice(picker, stamp, () => send(stamp.id));
@@ -12534,6 +12561,7 @@ async function openLobbyHall(button) {
         }
         if (document.getElementById("lobbyView").style.display === "none") return;
         syncLobbyHall();
+        lobbyHall.setVoiceCount(lobbyDiscordVoiceEnabled ? lobbyDiscordVoiceCount : null);
         void lobbyHall.open(button);
         refreshOpenLobbyHall();
     } catch (error) {
@@ -12622,10 +12650,15 @@ const lobbyRoomPages = (() => {
 async function fetchRoomList() {
     try {
         const roomListQuery = new URLSearchParams({client_id: clientId});
+        const countRevision = lobbyHallCountRevision;
         const res = await fetch(`${API}/games/list?${roomListQuery.toString()}`);
         if (!res.ok) return;
         const data = await res.json();
         const showDiscordVoice = data.discord_voice_enabled === true;
+        if (lobbyHallCountRevision === countRevision) {
+            lobbyHallCount = data.hall_count;
+            renderLobbyHallCount();
+        }
         if (showDiscordVoice !== lobbyDiscordVoiceEnabled) {
             lobbyDiscordVoiceEnabled = showDiscordVoice;
             lobbyDiscordVoiceCount = null;
@@ -20450,6 +20483,7 @@ window.addEventListener("goita-voice-chat-ready", () => {
 window.addEventListener("goita-language-change", () => {
   syncLobbyHall();
   lobbyHall?.translate();
+  renderLobbyHallCount();
   renderLobbyDiscordVoice();
   renderLobbyWelcomeName();
   initializeChatStampPickers();

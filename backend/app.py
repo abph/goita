@@ -621,6 +621,11 @@ class ConnectionManager:
             except Exception:
                 pass
 
+    async def broadcast_hall_count(self):
+        # Opening or closing the 3D view doesn't change any room or seat.
+        count = self.hall.count(self.hidden_client_ids())
+        await self._broadcast_payload("lobby", {"type": "hall_count", "count": count})
+
     async def broadcast_update(self, game_id: str):
         payload = {"type": "update"}
         game = GAMES.get(game_id)
@@ -2059,9 +2064,17 @@ async def websocket_endpoint(
                 continue
             if message.startswith("hall:"):
                 if message == "hall:leave":
+                    if websocket not in manager.hall.visitors:
+                        continue
                     manager.hall.leave(websocket)
+                    await manager.broadcast_hall_count()
                 elif message == "hall:watch":
-                    _watch_hall(websocket, game_id, client_id, name)
+                    if _watch_hall(websocket, game_id, client_id, name):
+                        await manager.broadcast_hall_count()
+                elif message.startswith("hall:chat:"):
+                    text = _sanitize_chat_message(message.removeprefix("hall:chat:"))
+                    if not manager.hall.chat(websocket, text):
+                        await websocket.send_json({"type": "hall_chat_rejected"})
                 else:
                     manager.hall.move(websocket, message[5:])
                 continue
@@ -8365,6 +8378,7 @@ def list_rooms(viewer_game_id: str = "", client_id: str = ""):
 
     return {
         "rooms": rooms,
+        "hall_count": manager.hall.count(hidden_operator_clients),
         "room_totals": room_totals,
         "public_board_previews_enabled": LOBBY_ROOM_SETTINGS[
             "public_board_previews_enabled"
@@ -11634,17 +11648,18 @@ def _hall_chat_table(game_id, game):
             and (gathering or not game.get("hidden_from_lobby")) and not game.get("trace_mode"))
 
 
-def _watch_hall(socket, game_id, client_id, name):
+def _watch_hall(socket, game_id, client_id, name) -> bool:
     if not client_id or socket in manager.hall.visitors:
-        return
+        return False
     scheme = "https" if socket.url.scheme == "wss" else "http"
     if socket.headers.get("origin") != f"{scheme}://{socket.url.netloc}":
-        return
+        return False
     if game_id != "lobby" and not _hall_chat_table(game_id, GAMES.get(game_id, {})):
-        return
+        return False
     # Only lobby visitors walk. Seated players already have a table avatar.
     can_walk = game_id == "lobby" and not MEMBER_STORE.is_operator_session(_achievement_socket_token(socket))
     manager.hall.watch(socket, client_id, _sanitize_player_name(name), can_walk=can_walk)
+    return True
 
 
 @app.post("/games/{game_id}/hall_chat")

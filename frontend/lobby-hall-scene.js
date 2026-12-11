@@ -46,12 +46,13 @@ function wrapSignLines(context, text, width) {
 }
 
 export class HallScene {
-  constructor(canvas, { onActivate, onAim, onLockChange, onLockError }) {
+  constructor(canvas, { onActivate, onAim, onLockChange, onLockError, onChat }) {
     this.canvas = canvas;
     this.onActivate = onActivate;
     this.onAim = onAim;
     this.onLockChange = onLockChange;
     this.onLockError = onLockError;
+    this.onChat = onChat;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.08, 75);
@@ -200,6 +201,7 @@ export class HallScene {
     const wallPanels = [
       ["players", [0, 1.57, back + 0.51], 0, [5.8, 2.65], [1660, 760]],
       ["bulletin", [-ROOM_HALF_WIDTH + 0.13, 1.60, back + 3.4], Math.PI / 2, [3.85, 2.42], [1280, 806]],
+      ["discord", [-ROOM_HALF_WIDTH + 0.13, 1.60, back + 7.65], Math.PI / 2, [3.1, 2.18], [1024, 720]],
       ["ad", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 3.75], -Math.PI / 2, [3.45, 2.24]],
       ["recruitment", [ROOM_HALF_WIDTH - 0.13, 1.60, -back - 7.1], -Math.PI / 2, [2.65, 2.24]],
     ];
@@ -268,9 +270,13 @@ export class HallScene {
       if (visible.has(id)) continue;
       this.scene.remove(body);
       this.walkers.delete(id);
-      this.signs.splice(this.signs.indexOf(label), 1);
-      label.texture.dispose();
-      label.mesh.material.dispose();
+      for (const sign of [label, body.chatBubble]) {
+        if (!sign) continue;
+        clearTimeout(sign.timer);
+        this.signs.splice(this.signs.indexOf(sign), 1);
+        sign.texture.dispose();
+        sign.mesh.material.dispose();
+      }
     }
     this.scheduleFrame();
   }
@@ -558,14 +564,25 @@ export class HallScene {
 
   showChatBubble(roomId, seat, message) {
     const chair = this.tables?.get(roomId)?.seats.get(seat);
-    if (!chair || !message) return;
-    if (!chair.chatBubble) {
-      chair.chatBubble = this.sign([0, 1.94, -0.10], [1.92, 0.58], true, [660, 200]);
-      chair.player.parent.add(chair.chatBubble.mesh);
-      chair.chatBubble.mesh.material.transparent = true;
-      chair.chatBubble.mesh.material.depthWrite = false;
+    if (chair) this.showBubble(chair, chair.player.parent, message);
+  }
+
+  showWalkerBubble(id, message) {
+    const body = id === null ? this.avatar : this.walkers.get(id)?.body;
+    if (body) this.showBubble(body, body, message);
+  }
+
+  showBubble(owner, parent, message) {
+    if (!message) return;
+    if (!owner.chatBubble) {
+      const local = parent === this.avatar;
+      owner.chatBubble = this.sign([0, local ? 1.72 : 1.94, -0.10],
+        local ? [1.30, 0.39] : [1.92, 0.58], true, [660, 200]);
+      parent.add(owner.chatBubble.mesh);
+      owner.chatBubble.mesh.material.transparent = true;
+      owner.chatBubble.mesh.material.depthWrite = false;
     }
-    const bubble = chair.chatBubble;
+    const bubble = owner.chatBubble;
     const {width, height} = bubble.canvas;
     const context = bubble.canvas.getContext("2d");
     context.clearRect(0, 0, width, height);
@@ -603,10 +620,12 @@ export class HallScene {
       signText(context, index === 3 && lines.length > 4 ? row + "…" : row, left + 20, top + 27 + index * 37, bubbleWidth - 40);
     });
     bubble.active = true;
+    bubble.mesh.visible = true;
     bubble.texture.needsUpdate = true;
     clearTimeout(bubble.timer);
     bubble.timer = setTimeout(() => {
       bubble.active = false;
+      bubble.mesh.visible = false;
       this.scheduleFrame();
     }, 8000);
     this.scheduleFrame();
@@ -623,6 +642,52 @@ export class HallScene {
     this.paintBulletin(this.panels.get("bulletin"), bulletin, read);
     this.paintAd(this.panels.get("ad"), ad, adLabel, adOpen);
     this.paintAd(this.panels.get("recruitment"), recruitment, adLabel, contact);
+    this.paintDiscord(this.panels.get("discord"), this.panelData.discord);
+  }
+
+  paintDiscord(sign, poster) {
+    const key = JSON.stringify(poster);
+    if (sign.key === key) return;
+    sign.key = key;
+    const c = sign.canvas.getContext("2d");
+    const gradient = c.createLinearGradient(0, 0, 1024, 720);
+    gradient.addColorStop(0, "#363b95");
+    gradient.addColorStop(1, "#6754d7");
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, 1024, 720);
+    c.strokeStyle = "#ffffff66";
+    c.lineWidth = 3;
+    c.strokeRect(18, 18, 988, 684);
+    // Two speech balloons, with a little waveform in the foreground.
+    for (const [x, y, side, fill] of [[442, 56, 1, "#a9abff"], [365, 97, -1, "#fff"]]) {
+      c.fillStyle = fill;
+      c.beginPath();
+      c.roundRect(x, y, 208, 103, 38);
+      c.moveTo(x + 104 + side * 38, y + 97);
+      c.lineTo(x + 104 + side * 77, y + 123);
+      c.lineTo(x + 104 + side * 69, y + 87);
+      c.fill();
+    }
+    c.fillStyle = "#514bc4";
+    [25, 48, 68, 39, 21].forEach((height, i) => c.fillRect(421 + i * 21, 149 - height / 2, 11, height));
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    const line = (text, y, size, color = "#fff") => {
+      c.fillStyle = color;
+      c.font = `bold ${size}px system-ui, sans-serif`;
+      c.fillText(text, 512, y, 930);
+    };
+    line(poster.title, 280, 65);
+    line(poster.lines[0], 370, 41);
+    line(poster.lines[1], 427, 41);
+    line(poster.welcome, poster.voice ? 505 : 530, 45, "#ffea91");
+    if (poster.voice) line(poster.voice, 563, 35, "#b9ffe1");
+    c.fillStyle = "#fff";
+    c.beginPath();
+    c.roundRect(126, 610, 772, 66, 33);
+    c.fill();
+    line(poster.action, 643, 34, "#353982");
+    sign.texture.needsUpdate = true;
   }
 
   paintPlayers(sign, title, rows, footer) {
@@ -952,6 +1017,9 @@ export class HallScene {
       event.preventDefault();
       this.keys.add(event.code);
       this.scheduleFrame();
+    } else if (event.code === "KeyY" && !event.repeat && !event.isComposing && !this.sitting) {
+      event.preventDefault();
+      this.onChat();
     } else if (event.code === "KeyE" && !event.repeat) {
       event.preventDefault();
       this.activateAim();
@@ -1087,8 +1155,9 @@ export class HallScene {
     this.camera.updateMatrixWorld();
     this.avatar.rotation.y = this.yaw;
     const target = this.aimedTarget();
-    const reading = target?.kind === "players" || target?.kind === "bulletin";
+    const reading = target?.kind === "players" || target?.kind === "bulletin" || target?.kind === "discord";
     if (reading) this.avatarName.mesh.visible = false;
+    if (this.avatar.chatBubble) this.avatar.chatBubble.mesh.visible = !reading && this.avatar.chatBubble.active;
     const hover = this.locked && target?.kind === "bulletin" ? target.row ?? -1 : -1;
     if (hover !== this.bulletinHover) {
       this.bulletinHover = hover;

@@ -55,6 +55,53 @@ def test_walkers_coalesce_updates_and_leave_when_seated_or_disconnected():
     asyncio.run(exercise())
 
 
+def test_hall_count_and_transient_walking_chat(monkeypatch):
+    manager = app.ConnectionManager()
+    monkeypatch.setattr(app, "manager", manager)
+    monkeypatch.setattr(app, "GAMES", {})
+    app.setup_main_rooms()
+
+    async def exercise():
+        hall = manager.hall
+        walker, other, seated, outside, hidden = [Socket() for _ in range(5)]
+        manager.active_connections["lobby"] = [walker, other, outside, hidden]
+        monkeypatch.setattr(manager, "hidden_client_ids", lambda: {"hidden"})
+        assert app.list_rooms()["hall_count"] == 0
+        app._watch_hall(walker, "lobby", "private-first", "same")
+        app._watch_hall(other, "lobby", "private-second", "same")
+        app._watch_hall(seated, "main", "private-seated", "same")
+        hall.watch(hidden, "hidden", "operator", can_walk=False)
+        assert app.list_rooms()["hall_count"] == 3
+        await manager.broadcast_hall_count()
+        for client in manager.active_connections["lobby"]:
+            assert client.messages.get_nowait() == {"type": "hall_count", "count": 3}
+        assert seated.messages.empty()
+        assert not hall.chat(outside, "outside")
+        assert not hall.chat(seated, "seated")
+        assert not hall.chat(walker, "no position")
+        hall.move(walker, "[0,0,0]")
+        assert hall.chat(walker, "こんにちは" * 20)
+        assert not hall.chat(walker, "too soon")
+        own = await walker.receive()
+        assert own["bubbles"] == [[None, "こんにちは" * 16]]
+        for listener in (other, seated, hidden):
+            frame = await listener.receive()
+            assert frame["bubbles"] == [[frame["walkers"][0][0], "こんにちは" * 16]]
+            assert "private-" not in json.dumps(frame)
+        assert outside.messages.empty()
+        hall.move(walker, "[1,0,0]")
+        assert "bubbles" not in await other.receive()
+        replacement = Socket()
+        hall.watch(replacement, "private-first", "same", can_walk=False)
+        assert app.list_rooms()["hall_count"] == 3
+        assert not hall.chat(walker, "disconnected")
+        for sock in list(hall.visitors):
+            hall.leave(sock)
+        assert app.list_rooms()["hall_count"] == 0
+
+    asyncio.run(exercise())
+
+
 def test_hall_scope_and_stamps(monkeypatch):
     manager = app.ConnectionManager()
     monkeypatch.setattr(app, "manager", manager)
