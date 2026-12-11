@@ -56,7 +56,7 @@ window.goitaBroadcast = (() => {
       tray.dataset.hand = key;
       tray.replaceChildren(...hand.map(piece => {
         const tile = document.createElement("span");
-        tile.className = "slot";
+        tile.className = "slot phys-" + seat;
         const label = document.createElement("span");
         label.className = "val";
         setPieceValue(label, piece);
