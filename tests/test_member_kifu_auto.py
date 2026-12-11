@@ -203,4 +203,5 @@ def test_finish_hook_saves_before_next_game_and_sends_only_to_owner(library, mon
         app_module._handle_round_finish(game, game["state"], ("attack", None, "2"), [])
         await asyncio.sleep(0)
     asyncio.run(finish())
+    assert game["last_completed_kifu_players"] == ("owner",)
     assert len(sent) == 1 and sent[0]["status"] == "saved"

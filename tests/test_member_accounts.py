@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from backend.member_api import MEMBER_COOKIE, create_member_router
 from backend.member_store import (
-    MemberError, MemberStore, SESSION_SECONDS, TEMP_PASSWORD_SECONDS,
+    KIFU_REGISTRATION_CHOICE_AT, MemberError, MemberStore, SESSION_SECONDS, TEMP_PASSWORD_SECONDS,
     TEMP_SESSION_SECONDS, hash_password, resolve_member_path, verify_password,
 )
 
@@ -340,6 +340,55 @@ def test_registration_saves_the_chosen_kifu_setting(client, enabled):
     assert client.post(url, json={**data, "auto_save_kifu": not enabled}).status_code == 409
     assert client.post("/api/member/logout", json={}).status_code == 200
     assert client.post("/api/member/login", json=credentials).json()["member"]["auto_save_kifu"] is enabled
+
+
+def test_legacy_guide_migration_and_one_display_across_devices(store):
+    names = ("untouched", "enabled", "previously-saved", "opted-out")
+    tokens = {name: store.register(name, PASSWORD)[1] for name in names}
+    store.kifu_auto_save(tokens["enabled"], True)
+    # Recreate the pre-guide database, including an owner who deleted all their records.
+    with store._db(write=True) as db:
+        db.execute("ALTER TABLE members DROP COLUMN kifu_guide_pending")
+        db.execute("UPDATE members SET created_at = ?", (KIFU_REGISTRATION_CHOICE_AT - 1,))
+        db.execute("UPDATE members SET created_at = ? WHERE member_id='opted-out'", (KIFU_REGISTRATION_CHOICE_AT,))
+        db.execute("INSERT INTO member_kifu_auto_saves VALUES ('previously-saved', 'old-round')")
+    migrated = MemberStore(store.path)
+    assert migrated.kifu_auto_save(tokens["enabled"]) is True
+    for name in names[1:]:
+        assert not migrated.claim_kifu_guide(tokens[name], name)
+    assert migrated.authenticate(tokens["untouched"])["kifu_guide_pending"]
+    second = migrated.login("untouched", PASSWORD)[1]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(lambda t: migrated.claim_kifu_guide(t, "untouched"),
+                            (tokens["untouched"], second))) == 1
+    assert not MemberStore(store.path).claim_kifu_guide(second, "untouched")
+    assert not migrated.kifu_auto_save(second)
+    new_token = migrated.register("new-user", PASSWORD)[1]
+    assert not migrated.claim_kifu_guide(new_token, "new-user")
+
+
+def test_kifu_guide_rechecks_quota_and_preserves_choice(client, store):
+    _, token, _ = store.register("tester", PASSWORD)
+    client.cookies.set(MEMBER_COOKIE, token)
+    with store._db(write=True) as db:
+        db.execute("UPDATE members SET kifu_guide_pending = 1")
+        db.execute("UPDATE member_reward_settings SET free_base_limit = 1")
+        db.execute("INSERT INTO member_kifu VALUES ('game', 'tester', '2026', '', '', '[]', '{}', 0)")
+    url = "/api/member/kifu-guide"
+    body = {"expected_member_id": "tester"}
+    assert client.get("/api/member/session").json()["member"]["kifu_guide_pending"]
+    assert not client.post(url, json=body).json()["show"]
+    with store._db(write=True) as db:
+        db.execute("UPDATE members SET admin_kifu_bonus = 1")
+    assert not client.post(url, json={"expected_member_id": "another"}).json()["show"]
+    assert client.post(url, json=body).json()["show"]
+    assert not client.post(url, json=body).json()["show"]
+    assert not store.kifu_auto_save(token)
+    enable = "/api/member/kifu-auto-save"
+    assert client.post(enable, json={"enabled": True, "expected_member_id": "another"}).status_code == 409
+    assert not store.kifu_auto_save(token)
+    assert client.post(enable, json={**body, "enabled": True}).json()["member"]["auto_save_kifu"]
+    assert store.kifu_auto_save(token)
 
 
 def test_public_registration_requires_five_character_member_id(client, store):

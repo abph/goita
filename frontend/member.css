@@ -45,6 +45,19 @@
 .member-first-kifu strong { display: block; }
 .member-first-kifu button { margin: 0; padding: 6px 10px; font-size: 13px; border: none; background: #176b57; color: white; }
 .member-first-kifu .member-first-kifu-close { position: absolute; top: 0; right: 0; padding: 6px 10px; background: transparent; color: inherit; font-size: 18px; }
+.member-kifu-guide[hidden] { display: none !important; }
+.member-kifu-guide {
+  margin: 10px auto; max-width: 620px; padding: 12px 14px;
+  background: #edf7f3; border: 1px solid #c6e0d6; border-radius: 8px;
+  color: #234b40; font-size: 13px; line-height: 1.6; text-align: left;
+}
+.member-kifu-guide h2 { margin: 0 0 4px; font-size: 15px; }
+.member-kifu-guide p { margin: 2px 0; }
+.member-kifu-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.member-kifu-guide-actions button { margin: 0; padding: 7px 12px; font-size: 13px; }
+#memberKifuGuideEnable { background: #176b57; border: 1px solid #176b57; color: white; }
+#memberKifuGuideStatus:not(:empty) { margin-top: 6px; font-weight: bold; }
+.member-kifu-guide.is-enabled :is(p, .member-kifu-guide-actions) { display: none; }
 .member-panel .member-tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid #d4d9dd; }
 .member-panel .member-tabs button {
   flex: 1; min-width: 0; margin: 0; padding: 8px 6px;

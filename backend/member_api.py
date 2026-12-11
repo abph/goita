@@ -110,6 +110,11 @@ class KifuQuotaInput(MemberInput):
 
 class AutoKifuInput(MemberInput):
     enabled: StrictBool
+    expected_member_id: str | None = Field(default=None, max_length=64)
+
+
+class KifuGuideInput(MemberInput):
+    expected_member_id: str = Field(min_length=1, max_length=64)
 
 
 def create_member_router(store: MemberStore, require_admin, *, persistent=False, force_secure=False,
@@ -197,9 +202,13 @@ def create_member_router(store: MemberStore, require_admin, *, persistent=False,
         set_session(request, response, value, seconds)
         return {"authenticated": True, "member": with_settings(member, value)}
 
+    @router.post("/api/member/kifu-guide")
+    def claim_kifu_guide(request: Request, data: KifuGuideInput):
+        return {"show": store.claim_kifu_guide(token(request), data.expected_member_id)}
+
     @router.post("/api/member/kifu-auto-save")
     def kifu_auto_save(request: Request, data: AutoKifuInput):
-        store.kifu_auto_save(token(request), data.enabled)
+        store.kifu_auto_save(token(request), data.enabled, expected_member_id=data.expected_member_id)
         return {"member": with_settings(store.authenticate(token(request)), token(request))}
 
     @router.post("/api/member/logout")

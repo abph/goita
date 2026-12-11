@@ -9,6 +9,7 @@ let allowed = false;
 let contexts = 0;
 const events = [];
 const context = vm.createContext({
+  syncScoreAttackMemberPrompt() {}, renderLobbyNextRecommendation() {},
   personalSettings: {enableAnalytics: true}, API: '',
   document: {getElementById: () => ({style: {display: 'none'}})},
   analyticsRoomType: () => 'main',

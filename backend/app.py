@@ -4124,6 +4124,10 @@ def _state_public_view(
     }
     payload["human_seats"] = sorted(_seat_set(human_seats))
     payload["owned_human_seats"] = sorted(owned_human_seats)
+    payload["played_completed_round"] = bool(
+        finished and owned_human_seats and client_id in game_obj.get("last_completed_kifu_players", ())
+        and game_obj.get("last_completed_kifu_round_id") == game_obj.get("member_kifu_round_id")
+    )
     payload["ai_seats"] = sorted(ai_seats)
     if game_obj.get("vrc_solo_room"):
         payload["vrc_web"] = VRC_WEB.public(game_obj, client_id)
@@ -5239,6 +5243,7 @@ def _handle_round_finish(game: Dict[str, Any], state: GoitaState, action: Tuple[
                 game["log"].append(msg)
             game["last_completed_kifu"] = _research_kifu_snapshot(game, state)
             game["last_completed_kifu_round_id"] = game.get("member_kifu_round_id")
+            game["last_completed_kifu_players"] = tuple(_achievement_human_roster(game).values())
             game["last_completed_kifu_public_clients"] = _public_kifu_round_clients(game)
             _record_game_achievements(game)
             if _practice_replay_is_supported(game):

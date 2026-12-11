@@ -1,6 +1,8 @@
 (() => {
   "use strict";
   const roots = [...document.querySelectorAll("[data-member-panel]")];
+  const guide = document.getElementById("memberKifuGuide");
+  let guideRound = null;
   let member = null;
   let busy = false;
   let revision = 0;
@@ -160,6 +162,7 @@
   }
 
   function resetLibrary() {
+    syncKifuGuide(null);
     libraryRoot = null;
     roomRoot = null;
     achievementRoot = null;
@@ -353,10 +356,12 @@
       if (["login", "logout", "password", "register"].includes(action) && typeof currentWsGid !== "undefined" && currentWsGid) connectWS(currentWsGid);
       if (action === "password") status(t("パスワードを変更しました。"));
       if (action === "kifu-auto-save") status(t(member.auto_save_kifu ? "棋譜の自動保存をオンにしました。" : "棋譜の自動保存をオフにしました。"));
+      if (action === "kifu-auto-save" && !values.expected_member_id) syncKifuGuide(null);
     } catch (error) {
       if (error.status === 401 && action !== "login") { resetLibrary(); member = null; render(); }
       if (action === "kifu-auto-save") render();
       status(t(error.message));
+      return t(error.message);
     } finally {
       clearSecrets();
       busy = false;
@@ -454,6 +459,51 @@
       libraryRequested = false;
     }
   }
+  function syncKifuGuide(state, room) {
+    if (!guide) return;
+    const eligible = state?.finished && state.played_completed_round && state.owned_human_seats?.length
+      && !state.practice_replay_active && !state.tutorial_mode;
+    const key = eligible ? JSON.stringify([room, state.round_count]) : null;
+    if (key !== guideRound?.key) {
+      guide.hidden = true;
+      guideRound = key ? {key, requested: false} : null;
+    }
+    if (guideRound) void showKifuGuide(guideRound);
+  }
+
+  async function showKifuGuide(round) {
+    if (round.requested || document.hidden || !canSaveKifu() || !member.kifu_guide_pending || member.auto_save_kifu) return;
+    round.requested = true;
+    const owner = member.member_id;
+    try {
+      const result = await request("kifu-guide", {expected_member_id: owner});
+      if (!result.show || guideRound !== round || member?.member_id !== owner || member.auto_save_kifu) return;
+      member.kifu_guide_pending = false;
+      const enable = document.getElementById("memberKifuGuideEnable");
+      const dismiss = document.getElementById("memberKifuGuideDismiss");
+      const message = document.getElementById("memberKifuGuideStatus");
+      guide.classList.remove("is-enabled");
+      message.textContent = "";
+      enable.disabled = false;
+      dismiss.onclick = () => { guide.hidden = true; };
+      enable.onclick = async () => {
+        if (busy || guideRound !== round || member?.member_id !== owner) return;
+        enable.disabled = true;
+        const error = await perform("kifu-auto-save", null, {enabled: true, expected_member_id: owner});
+        if (guideRound !== round || member?.member_id !== owner) return;
+        enable.disabled = false;
+        guide.classList.toggle("is-enabled", member.auto_save_kifu);
+        message.textContent = member.auto_save_kifu ? t("棋譜の自動保存をオンにしました。") : error;
+      };
+      guide.hidden = false;
+    } catch (_) {
+      // The optional invitation must not interrupt play or trigger a retry loop.
+    }
+  }
+  document.addEventListener?.("visibilitychange", () => {
+    if (guideRound) void showKifuGuide(guideRound);
+  });
+
   function automaticKifuResult(data) {
     if (!member || data.member_id !== member.member_id) return;
     const messages = {
@@ -478,7 +528,7 @@
     if (firstNotice) firstNotice.hidden = !(data.status === "saved" && data.first_auto_save === true);
   }
   const shouldRecordAnalytics = () => sessionResolved && !member?.is_operator;
-  window.goitaMembers = {refresh, clearSecrets, canUseAllStamps, canUseCenterStamp, canUseChampionStamp, canSaveKifu, kifuStatus, automaticKifuResult, shouldRecordAnalytics, isGuest, isMember, requestRegistration, requestLibrary, achievementNotice, recordBrowserAchievement, achievementViewer: () => member?.member_id};
+  window.goitaMembers = {refresh, clearSecrets, canUseAllStamps, canUseCenterStamp, canUseChampionStamp, canSaveKifu, kifuStatus, syncKifuGuide, automaticKifuResult, shouldRecordAnalytics, isGuest, isMember, requestRegistration, requestLibrary, achievementNotice, recordBrowserAchievement, achievementViewer: () => member?.member_id};
   render();
   refresh();
 })();

@@ -5697,9 +5697,9 @@
   <link rel="stylesheet" href="/static/dailyMove.css?v=20260731b" />
   <link rel="stylesheet" href="/static/ai-review-report.css?v=20261003a" />
   <script defer src="/static/ai-review-report.js?v=20261003a"></script>
-  <link rel="stylesheet" href="/static/member.css?v=20261211kifu" />
+  <link rel="stylesheet" href="/static/member.css?v=20261211guide" />
   <script defer src="/static/member-room.js?v=20260906b"></script>
-  <script defer src="/static/member.js?v=20261211kifu"></script>
+  <script defer src="/static/member.js?v=20261211guide"></script>
   <script defer src="/static/header-menu.js?v=20260904a"></script>
 </head>
 <body>
@@ -6294,6 +6294,16 @@
           </div>
         </div>
       </div>
+      <section id="memberKifuGuide" class="member-kifu-guide" aria-labelledby="memberKifuGuideTitle" hidden>
+        <h2 id="memberKifuGuideTitle">対局を振り返ってみませんか？</h2>
+        <p>棋譜ライブラリでは、対局を振り返ったり、自分の成績や手駒の傾向を分析したりできます。</p>
+        <p>自動保存をオンにすると、次の局から参加した局の棋譜をサーバーに保存します。</p>
+        <div class="member-kifu-guide-actions">
+          <button type="button" id="memberKifuGuideEnable">自動保存をオンにする</button>
+          <button type="button" id="memberKifuGuideDismiss">今はしない</button>
+        </div>
+        <div id="memberKifuGuideStatus" role="status"></div>
+      </section>
       <div id="handRevealPanel" class="hand-reveal-panel" aria-live="polite"></div>
     </div>
     <div class="card" id="logCard" style="display:none;">
@@ -7625,8 +7635,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261211kifu"></script>
-<script src="/static/i18n.js?v=20261211kifu"></script>
+<script src="/static/i18n-en.js?v=20261211guide"></script>
+<script src="/static/i18n.js?v=20261211guide"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -10861,6 +10871,7 @@ async function tryJoinRoom(targetGid, isPrivate) {
 }
 
 async function enterRoom(targetGid, roomName, {keepHall = false} = {}) {
+    window.goitaMembers?.syncKifuGuide?.(null);
     if (!keepHall) {
         unmountLobbyHallGame();
         lobbyHall?.close();
@@ -10973,6 +10984,7 @@ async function autoEnterDirectPrivateRoomFromUrl(request) {
 }
 
 async function returnToLobby() {
+    window.goitaMembers?.syncKifuGuide?.(null);
     hideRoundStartBanner(true);
     window.goitaSoloDiscord?.reset?.();
     if (isGatheringRoomId(gid) && latestGatheringEvent?.joined) {
@@ -12280,6 +12292,7 @@ function mountLobbyHallGame(roomId) {
     for (const [id, destination] of [
         ["seatButtons", ".hall-match-seats"],
         ["hostControlsPanel", ".hall-match-host"],
+        ["memberKifuGuide", ".hall-match-host"],
         ["handsArea", ".hall-hand-controls"],
         ["handHint", ".hall-hand-controls"],
         ["roundStartBanner", ".hall-round-overlay"],
@@ -19769,6 +19782,7 @@ async function refreshFromState(confirmedState = null){
   }
   latestState = state;
   syncAutomaticPass();
+  window.goitaMembers?.syncKifuGuide?.(state, gid);
   window.goitaMembers?.achievementNotice(state.achievement_updates);
   window.goitaVrcCoop?.render?.(state);
   syncDebugTraceMenu?.();

@@ -22,6 +22,9 @@ TEMP_PASSWORD_SECONDS = 24 * 60 * 60
 TEMP_SESSION_SECONDS = 30 * 60
 PASSWORD_ITERATIONS = 600_000
 JST = timezone(timedelta(hours=9))
+# Registration began offering an explicit choice in b67c5d0. Do not prompt
+# people who could already have declined it during registration.
+KIFU_REGISTRATION_CHOICE_AT = datetime(2026, 12, 11, 13, 4, 8, tzinfo=JST).timestamp()
 
 
 class MemberError(Exception):
@@ -235,6 +238,15 @@ class MemberStore:
                     db.execute("ALTER TABLE members ADD COLUMN daily_kifu_bonus INTEGER NOT NULL DEFAULT 0")
                 if "achievement_kifu_bonus" not in columns:
                     db.execute("ALTER TABLE members ADD COLUMN achievement_kifu_bonus INTEGER NOT NULL DEFAULT 0")
+                if "kifu_guide_pending" not in columns:
+                    db.execute("ALTER TABLE members ADD COLUMN kifu_guide_pending INTEGER NOT NULL DEFAULT 0")
+                    db.execute("""UPDATE members SET kifu_guide_pending = 1
+                                  WHERE created_at < ?
+                                    AND NOT EXISTS (SELECT 1 FROM member_kifu_settings s
+                                                    WHERE s.member_id = members.member_id AND s.auto_save = 1)
+                                    AND NOT EXISTS (SELECT 1 FROM member_kifu_auto_saves a
+                                                    WHERE a.member_id = members.member_id)""",
+                               (KIFU_REGISTRATION_CHOICE_AT,))
                 kifu_columns = {row[1] for row in db.execute("PRAGMA table_info(member_kifu)")}
                 if "favorite" not in kifu_columns:
                     db.execute("ALTER TABLE member_kifu ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
@@ -275,6 +287,7 @@ class MemberStore:
             "paid_enabled": bool(row["paid_enabled"]), "paid_until": row["paid_until"],
             "paid_active": paid_active, "must_change_password": bool(row["must_change_password"]),
             "created_at": row["created_at"],
+            "kifu_guide_pending": bool(row["kifu_guide_pending"]) if "kifu_guide_pending" in keys else False,
             "is_operator": bool(row["is_operator"]),
             "research_enabled": bool(row["research_enabled"]),
             "managed_room_id": row["managed_room_id"],
@@ -596,14 +609,33 @@ class MemberStore:
             updated = db.execute("SELECT * FROM members WHERE member_id = ?", (member_id,)).fetchone()
             return self._with_usage_db(db, self._public(updated), db.execute("SELECT COUNT(*) FROM member_kifu WHERE member_id = ?", (member_id,)).fetchone()[0], self._reward_settings_from_db(db))
 
-    def kifu_auto_save(self, token, enabled=None):
+    def claim_kifu_guide(self, token, expected_member_id):
+        # Serialize the first display across browsers. A full library can
+        # become eligible again if its owner frees a slot.
+        with self._db(write=True) as db:
+            row = self._session_row(db, token)
+            if (row["member_id"] != expected_member_id or row["must_change_password"]
+                    or not row["kifu_guide_pending"]):
+                return False
+            limit = self.kifu_limit(self._public(row), self._reward_settings_from_db(db))
+            return db.execute("""UPDATE members SET kifu_guide_pending = 0
+                                 WHERE member_id = ? AND kifu_guide_pending = 1
+                                   AND NOT EXISTS (SELECT 1 FROM member_kifu_settings WHERE member_id = ? AND auto_save = 1)
+                                   AND NOT EXISTS (SELECT 1 FROM member_kifu_auto_saves WHERE member_id = ?)
+                                   AND (SELECT COUNT(*) FROM member_kifu WHERE member_id = ?) < ?""",
+                              (expected_member_id,) * 4 + (limit,)).rowcount == 1
+
+    def kifu_auto_save(self, token, enabled=None, *, expected_member_id=None):
         with self._db(write=enabled is not None) as db:
             member = self._public(self._session_row(db, token))
+            if expected_member_id is not None and member["member_id"] != expected_member_id:
+                raise MemberError(409, "ログイン状態が変わりました。")
             if member["must_change_password"]:
                 raise MemberError(403, "先にパスワードを変更してください。")
             if enabled is True and not self.can_save_kifu(member):
                 raise MemberError(403, "新規保存には有効な会員権限が必要です。")
             if enabled is not None:
+                db.execute("UPDATE members SET kifu_guide_pending = 0 WHERE member_id = ?", (member["member_id"],))
                 db.execute("INSERT INTO member_kifu_settings VALUES (?, ?) ON CONFLICT(member_id) DO UPDATE SET auto_save = excluded.auto_save",
                            (member["member_id"], int(enabled)))
             row = db.execute("SELECT auto_save FROM member_kifu_settings WHERE member_id = ?", (member["member_id"],)).fetchone()
