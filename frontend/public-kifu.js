@@ -94,6 +94,7 @@
         const result = await api(`/api/member/showcase/${encodeURIComponent(post.id)}/like`, {
           method: "PUT", body: JSON.stringify({liked: !liked}),
         });
+        updateLobbyLikes(post.id, result.like_count);
         if (isCurrent(current)) render(result.liked, result.like_count);
       } catch (error) {
         if (isCurrent(current)) status.textContent = uiText(error.message);
@@ -172,6 +173,7 @@
           control.disabled = true;
           try {
             await api(`${path}/${encodeURIComponent(post.id)}`, {method: "DELETE"});
+            invalidateLobby();
             if (isCurrent(current)) void openList(true, offset);
           } catch (error) {
             if (isCurrent(current)) status.textContent = uiText(error.message);
@@ -268,12 +270,116 @@
     }
   }
 
+  const lobby = byId("lobbyCommunityKifu");
+  const choices = byId("lobbyKifuChoices");
+  const preview = byId("lobbyKifuBoard");
+  const inspect = byId("lobbyKifuInspect");
+  const lobbyStatus = byId("lobbyKifuStatus");
+  let posts = [];
+  let selectedId = null;
+  let listRequest, boardRequest;
+  let refreshAt = 0;
+
+  function updateLobbyLikes(id, count) {
+    const index = posts.findIndex(item => item.id === id);
+    if (index < 0) return;
+    posts[index].like_count = count;
+    const tally = choices.children[index].lastElementChild;
+    tally.textContent = "♡ " + count;
+    tally.setAttribute("aria-label", uiText("いいね") + " " + count);
+  }
+
+  function renderLobbyChoices() {
+    const focusedIndex = Array.from(choices.children).indexOf(document.activeElement);
+    choices.replaceChildren();
+    for (const item of posts) {
+      const control = button(null, () => selectLobbyPost(item.id));
+      const title = item.description ? item.title : uiText(item.title);
+      control.title = title;
+      control.setAttribute("aria-pressed", String(item.id === selectedId));
+      control.setAttribute("aria-controls", "lobbyKifuBoard");
+      control.append(userText("span", title), element("span", null, "public-kifu-like-count"));
+      choices.append(control);
+      updateLobbyLikes(item.id, item.like_count ?? 0);
+    }
+    if (focusedIndex >= 0) choices.children[focusedIndex]?.focus({preventScroll: true});
+  }
+
+  async function selectLobbyPost(id) {
+    if (selectedId === id && !inspect.disabled) return;
+    selectedId = id;
+    for (const [i, item] of posts.entries()) {
+      choices.children[i].setAttribute("aria-pressed", String(item.id === id));
+    }
+    boardRequest?.abort();
+    const request = boardRequest = new AbortController();
+    inspect.disabled = true;
+    preview.replaceChildren();
+    preview.setAttribute("aria-busy", "true");
+    lobbyStatus.textContent = "";
+    try {
+      const {post} = await api("/api/public-kifu/" + encodeURIComponent(id), {signal: request.signal});
+      if (request.signal.aborted) return;
+      renderResearchKifuBoard(post.payload, {container: preview});
+      updateLobbyLikes(id, post.like_count);
+      inspect.disabled = false;
+    } catch {
+      if (!request.signal.aborted) lobbyStatus.textContent = uiText("棋譜を読み込めませんでした。");
+    } finally {
+      if (!request.signal.aborted) preview.removeAttribute("aria-busy");
+    }
+  }
+
+  async function syncLobby(gathering) {
+    lobby.hidden = gathering;
+    if (gathering || Date.now() < refreshAt || listRequest || byId("lobbyView").style.display === "none") return;
+    const request = listRequest = new AbortController();
+    const body = lobby.querySelector(".lobby-kifu-content");
+    if (!posts.length) lobbyStatus.textContent = uiText("棋譜を読み込んでいます。");
+    try {
+      const {items} = await api("/api/public-kifu?limit=6", {signal: request.signal});
+      if (request.signal.aborted) return;
+      refreshAt = Date.now() + 60000;
+      posts = items;
+      body.hidden = !posts.length;
+      lobbyStatus.textContent = posts.length ? "" : uiText("まだ紹介された棋譜はありません。");
+      renderLobbyChoices();
+      if (!posts.length) {
+        boardRequest?.abort();
+        selectedId = null;
+        preview.replaceChildren();
+      } else if (!posts.some(item => item.id === selectedId)) {
+        void selectLobbyPost(posts[Math.floor(Math.random() * posts.length)].id);
+      } else if (inspect.disabled && !preview.hasAttribute("aria-busy")) {
+        void selectLobbyPost(selectedId);
+      }
+    } catch {
+      if (request.signal.aborted) return;
+      refreshAt = Date.now() + 15000;
+      if (!posts.length) lobbyStatus.textContent = uiText("棋譜を読み込めませんでした。");
+    } finally {
+      if (listRequest === request) listRequest = null;
+    }
+  }
+
+  function invalidateLobby() {
+    refreshAt = 0;
+    listRequest?.abort();
+    listRequest = null;
+    if (!lobby.hidden) void syncLobby(false);
+  }
+  window.addEventListener("goita-public-kifu-published", invalidateLobby);
+  window.addEventListener("goita-language-change", renderLobbyChoices);
+  byId("lobbyKifuAll").addEventListener("click", () => openList());
+  inspect.addEventListener("click", () => {
+    if (selectedId) void openPost(selectedId, () => openList());
+  });
   byId("openPublicKifuList").addEventListener("click", () => {
     closeKifuFiles();
     void openList();
   });
   window.goitaPublicKifu = {
-    openSubmission, openRoundSubmission, openMine: () => openList(true),
+    syncLobby, openSubmission, openRoundSubmission, openMine: () => openList(true),
     closeMemberView: () => { if (dialog.open && view === "member") dialog.close(); },
   };
 })();

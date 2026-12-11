@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
-  <link rel="stylesheet" href="/static/public-kifu.css?v=20261210highlight" />
+  <link rel="stylesheet" href="/static/public-kifu.css?v=20261211lobby" />
   <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211walk" />
   <title>そろうごいた</title>
   <style>
@@ -5890,7 +5890,12 @@
        <strong>そろうごいた会を開催中です</strong>
        <button class="primary" type="button" onclick="joinGatheringRoom()">参加する</button>
       </div>
-       <div id="lobbyMainRoom" class="room-card-container"></div>
+       <div id="lobbyRoomPager">
+         <button type="button" id="lobbyRoomPrev" class="room-page-arrow" aria-controls="lobbyMainRoom" aria-label="前の公開部屋を表示" hidden>◀</button>
+         <div id="lobbyMainRoom" class="room-card-container"></div>
+         <button type="button" id="lobbyRoomNext" class="room-page-arrow" aria-controls="lobbyMainRoom" aria-label="次の公開部屋を表示" hidden>▶</button>
+         <div id="lobbyRoomDots" aria-hidden="true" hidden></div>
+       </div>
        <div id="gatheringLobbyBanner" class="gathering-lobby-overlay" role="dialog" aria-labelledby="gatheringLobbyTitle" hidden>
         <div class="gathering-lobby-overlay-card">
          <h3 id="gatheringLobbyTitle">現在、「そろうごいた会」を開催しています！</h3>
@@ -5904,6 +5909,20 @@
         </div>
        </div>
       </div>
+      <section id="lobbyCommunityKifu" aria-labelledby="lobbyCommunityKifuTitle" hidden>
+        <h3 id="lobbyCommunityKifuTitle">みんなの棋譜</h3>
+        <div class="lobby-kifu-content" hidden>
+          <div class="lobby-kifu-preview">
+            <div id="lobbyKifuBoard" class="research-kifu-board" aria-label="棋譜の盤面"></div>
+            <button id="lobbyKifuInspect" type="button" aria-label="棋譜を見る" aria-haspopup="dialog" aria-controls="publicKifuDialog"></button>
+          </div>
+          <div class="lobby-kifu-options">
+            <div id="lobbyKifuChoices"></div>
+            <button id="lobbyKifuAll" type="button" aria-haspopup="dialog" aria-controls="publicKifuDialog">一覧を見る</button>
+          </div>
+        </div>
+        <p id="lobbyKifuStatus" role="status"></p>
+      </section>
      </div>
 
      <div id="lobbyPrivateRoomsSection" class="lobby-room-panel" role="tabpanel" aria-labelledby="lobbyPrivateRoomsTab" hidden>
@@ -7635,8 +7654,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261211guide"></script>
-<script src="/static/i18n.js?v=20261211guide"></script>
+<script src="/static/i18n-en.js?v=20261211lobby"></script>
+<script src="/static/i18n.js?v=20261211lobby"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -12487,6 +12506,83 @@ async function openLobbyHall(button) {
     }
 }
 
+const lobbyRoomPages = (() => {
+    const pager = document.getElementById("lobbyRoomPager");
+    const rooms = document.getElementById("lobbyMainRoom");
+    const prev = document.getElementById("lobbyRoomPrev");
+    const next = document.getElementById("lobbyRoomNext");
+    const dots = document.getElementById("lobbyRoomDots");
+    const preferredOrder = [MAIN_GID, "main-e", "main-b", "main-f"];
+    let page = 0;
+    let pages = 1;
+    let touch = null;
+
+    function updateArrow(button, available, occupied, label) {
+        button.hidden = !available;
+        button.classList.toggle("has-players", occupied);
+        button.title = uiText(label) + (occupied ? " · " + uiText("着席中のプレイヤーがいます") : "");
+        button.setAttribute("aria-label", button.title);
+    }
+
+    function render() {
+        let before = false, after = false;
+        Array.from(rooms.children).forEach((card, index) => {
+            const target = pages > 1 ? Math.floor(index / 2) : 0;
+            card.hidden = target !== page;
+            if (card.dataset.seated === "true") {
+                if (target < page) before = true;
+                if (target > page) after = true;
+            }
+        });
+        updateArrow(prev, page > 0, before, "前の公開部屋を表示");
+        updateArrow(next, page + 1 < pages, after, "次の公開部屋を表示");
+        dots.hidden = pages < 2;
+        if (!dots.hidden) dots.textContent = "○".repeat(page) + "●" + "○".repeat(pages - page - 1);
+    }
+
+    function change(delta) {
+        if (page + delta < 0 || page + delta >= pages) return;
+        page += delta;
+        render();
+        const arrow = delta > 0 ? next : prev;
+        if (arrow.hidden && document.activeElement === arrow) {
+            (delta > 0 ? prev : next).focus({preventScroll: true});
+        }
+    }
+    prev.onclick = () => change(-1);
+    next.onclick = () => change(1);
+    rooms.addEventListener("touchstart", event => {
+        touch = pages > 1 && event.touches.length === 1 ? event.touches[0] : null;
+    }, {passive: true});
+    rooms.addEventListener("touchcancel", () => { touch = null; });
+    rooms.addEventListener("touchend", event => {
+        const start = touch;
+        touch = null;
+        const end = event.changedTouches[0];
+        if (!start || !end || pages < 2) return;
+        const dx = end.clientX - start.clientX, dy = end.clientY - start.clientY;
+        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+        if (event.cancelable) event.preventDefault();
+        change(dx < 0 ? 1 : -1);
+    }, {passive: false});
+    window.addEventListener("goita-language-change", render);
+    return function update(gathering) {
+        pages = gathering ? 1 : Math.max(1, Math.ceil(rooms.childElementCount / 2));
+        pager.classList.toggle("is-paged", pages > 1);
+        if (pages > 1) {
+            const rank = card => {
+                const index = preferredOrder.indexOf(card.dataset.publicRoomId);
+                return index < 0 ? preferredOrder.length : index;
+            };
+            rooms.append(...Array.from(rooms.children).sort((a, b) => rank(a) - rank(b)));
+            page = Math.min(page, pages - 1);
+        } else {
+            page = 0;
+        }
+        render();
+    };
+})();
+
 async function fetchRoomList() {
     try {
         const roomListQuery = new URLSearchParams({client_id: clientId});
@@ -12536,10 +12632,6 @@ async function fetchRoomList() {
                 gathering: room.is_gathering_table === true,
             }));
         syncLobbyHall();
-        if (displayRooms.length === 0) {
-            return;
-        }
-
         displayRooms.forEach(room => {
             const card = document.createElement("div");
             card.className = "room-card";
@@ -12612,6 +12704,7 @@ async function fetchRoomList() {
             
             if (isMainRoom) {
                 card.dataset.publicRoomId = room.game_id;
+                card.dataset.seated = String(room.human_count > 0);
                 if(room.is_gathering_table) {
                     card.classList.add("is-display-only");
                     if(room.gathering_table_status === "playing") {
@@ -12627,6 +12720,8 @@ async function fetchRoomList() {
                 privateContainer.appendChild(card);
             }
         });
+        lobbyRoomPages(!!latestGatheringEvent?.enabled);
+        window.goitaPublicKifu?.syncLobby?.(!!latestGatheringEvent?.enabled);
         renderLobbyPublicPixelBoards();
 
     } catch (e) {
@@ -20409,7 +20504,7 @@ window.addEventListener("load", async ()=>{
   showLobbyWelcomeToast();
 });
 </script>
-<script src="/static/public-kifu.js?v=20261210highlight"></script>
+<script src="/static/public-kifu.js?v=20261211lobby"></script>
 <script src="/static/vrcSoloCoop.js?v=20261021mixed"></script>
 </body>
 </html>

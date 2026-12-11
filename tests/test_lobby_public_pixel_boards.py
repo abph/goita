@@ -43,6 +43,28 @@ def test_gathering_mode_always_builds_four_table_cards_with_boards() -> None:
     assert "openGatheringTable(room.game_id, room.owner_name)" in html
 
 
+def test_only_regular_public_rooms_are_paged_in_pairs() -> None:
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    public = html.split('id="lobbyPublicRoomsPanel"', 1)[1].split('id="lobbyPrivateRoomsSection"', 1)[0]
+    assert public.index('id="lobbyRoomPrev"') < public.index('id="lobbyMainRoom"') < public.index('id="lobbyRoomNext"')
+    assert "gathering ? 1 : Math.max(1, Math.ceil(rooms.childElementCount / 2))" in html
+    assert "card.dataset.seated = String(room.human_count > 0)" in html
+    assert 'rooms.addEventListener("touchend"' in html
+    assert "lobbyRoomPages(!!latestGatheringEvent?.enabled)" in html
+
+
+def test_lobby_preview_uses_existing_public_records_and_numbered_board() -> None:
+    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    js = (ROOT / "frontend" / "public-kifu.js").read_text(encoding="utf-8")
+    assert html.index('id="lobbyMainRoom"') < html.index('id="lobbyCommunityKifu"') < html.index('id="lobbyPrivateRoomsSection"')
+    assert 'api("/api/public-kifu?limit=6"' in js
+    assert "renderResearchKifuBoard(post.payload, {container: preview})" in js
+    assert "boardRequest?.abort()" in js
+    assert 'byId("lobbyKifuAll").addEventListener("click", () => openList())' in js
+    assert "openPost(selectedId, () => openList())" in js
+    assert "lobby.hidden = gathering" in js
+
+
 def test_admin_can_toggle_public_room_pixel_boards() -> None:
     admin = (ROOT / "frontend" / "admin.html").read_text(encoding="utf-8")
 
@@ -56,5 +78,7 @@ if __name__ == "__main__":
     test_lobby_uses_pixel_board_as_public_room_card_background()
     test_lobby_pixel_boards_reuse_safe_public_table_snapshots()
     test_gathering_mode_always_builds_four_table_cards_with_boards()
+    test_only_regular_public_rooms_are_paged_in_pairs()
+    test_lobby_preview_uses_existing_public_records_and_numbered_board()
     test_admin_can_toggle_public_room_pixel_boards()
     print("LOBBY_PUBLIC_PIXEL_BOARDS_TEST_OK")
