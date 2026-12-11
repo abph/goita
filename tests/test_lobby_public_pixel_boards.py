@@ -57,7 +57,7 @@ def test_lobby_preview_uses_existing_public_records_and_numbered_board() -> None
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     js = (ROOT / "frontend" / "public-kifu.js").read_text(encoding="utf-8")
     assert html.index('id="lobbyMainRoom"') < html.index('id="lobbyCommunityKifu"') < html.index('id="lobbyPrivateRoomsSection"')
-    assert 'api("/api/public-kifu?limit=6"' in js
+    assert 'api("/api/public-kifu?limit=4"' in js
     assert "renderResearchKifuBoard(post.payload, {container: preview})" in js
     assert "boardRequest?.abort()" in js
     assert 'byId("lobbyKifuAll").addEventListener("click", () => openList())' in js

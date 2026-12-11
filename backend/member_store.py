@@ -149,6 +149,9 @@ class MemberStore:
                         title TEXT NOT NULL,
                         description TEXT NOT NULL,
                         payload_json TEXT NOT NULL,
+                        highlight_piece TEXT,
+                        author_name TEXT,
+                        public_table_json TEXT,
                         created_at REAL NOT NULL,
                         published_at REAL,
                         UNIQUE (member_id, payload_json)
@@ -250,6 +253,10 @@ class MemberStore:
                 kifu_columns = {row[1] for row in db.execute("PRAGMA table_info(member_kifu)")}
                 if "favorite" not in kifu_columns:
                     db.execute("ALTER TABLE member_kifu ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
+                post_columns = {row[1] for row in db.execute("PRAGMA table_info(public_kifu_posts)")}
+                for column in ("highlight_piece", "author_name", "public_table_json"):
+                    if column not in post_columns:
+                        db.execute(f"ALTER TABLE public_kifu_posts ADD COLUMN {column} TEXT")
                 db.execute("""INSERT OR IGNORE INTO member_reward_settings VALUES
                               (1, ?, ?, ?, ?, ?, ?, ?)""",
                            (self.FREE_KIFU_LIMIT, self.PAID_KIFU_LIMIT,

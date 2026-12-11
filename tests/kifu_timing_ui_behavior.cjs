@@ -17,6 +17,7 @@ function harness(payload, {mode='recorded', speed='1'} = {}) {
   nodes.researchKifuReplayMode.value = mode;
   nodes.researchKifuReplaySpeed.value = speed;
   const context = vm.createContext({
+    window: {},
     performance:{now:()=>now}, setTimeout:(fn, ms)=>timers.push({fn, due:now + ms}),
     document:{getElementById:id=>nodes[id]}, uiText:s=>s, currentUiLanguage:()=> 'ja',
     RESEARCH_KIFU_SEATS:['A','B','C','D'], researchKifuMoveLabel:row=>row.join(':'),

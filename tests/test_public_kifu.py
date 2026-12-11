@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sqlite3
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,13 +23,28 @@ HEADERS = {"X-Goita-Member": "1", "Origin": "https://testserver"}
 FIXTURE = Path(__file__).parent / "fixtures" / "external_match.yaml"
 
 
+def test_old_public_records_keep_their_description_without_a_selected_piece(tmp_path):
+    path = tmp_path / "old.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE public_kifu_posts (
+            id TEXT PRIMARY KEY, member_id TEXT, title TEXT, description TEXT,
+            payload_json TEXT, created_at REAL, published_at REAL, UNIQUE(member_id, payload_json))""")
+        db.execute("INSERT INTO public_kifu_posts VALUES ('old','player','題','以前の説明','{}',1,2)")
+    db.close()
+    for _ in range(2):
+        with MemberStore(path)._db() as db:
+            old = db.execute("SELECT * FROM public_kifu_posts WHERE id = 'old'").fetchone()
+            assert old["description"] == "以前の説明" and old["highlight_piece"] is None
+            assert old["author_name"] is None and old["public_table_json"] is None
+
+
 def test_only_verified_public_participants_can_publish_and_manage_records(tmp_path, monkeypatch):
     members = MemberStore(tmp_path / "members.sqlite3")
     library = MemberKifuStore(members)
     _, member_token, _ = members.register("publisher", "publication-password")
     _, other_token, _ = members.register("somebody", "somebody-password")
     payload = parse_kifu_rounds(FIXTURE.read_text(encoding="utf-8-sig"), game_app._parse_research_kifu_text)[0]
-    payload.update(move_times=[840, 1200], source_room="room-identifier", private_log="PRIVATE")
+    payload.update(move_times=[840, 1200], source_room="room-identifier", private_log="PRIVATE", ai_seats=["D"])
     original = dict(payload)
     room_id = game_app.MAIN_GID
     game = {"state": SimpleNamespace(finished=True), "last_completed_kifu": payload,
@@ -40,6 +56,7 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
                              cookies={MEMBER_COOKIE: member_token})
     monkeypatch.setitem(game_app.GAMES, room_id, game)
     game["last_completed_kifu_public_clients"] = game_app._public_kifu_round_clients(game)
+    game["last_completed_kifu_public_seats"] = {"browser-member": "A"}
     assert game["last_completed_kifu_public_clients"] == ("browser-member",)
     monkeypatch.setitem(game_app.manager.client_connections, (room_id, "browser-member"), [socket])
     monkeypatch.setattr(game_app, "LOBBY_ADMIN_PASSWORD", "admin-test-passphrase")
@@ -69,7 +86,8 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert viewer["payload"]["public_showcase_eligible"] is False
             assert (await client.post(f"/api/member/kifu/{viewer['id']}/showcase", headers=other, json=post_data)).status_code == 403
 
-            saved = (await client.post(save_url, headers=member, json={"game_id": room_id, "client_id": "browser-member"})).json()["record"]
+            saved = (await client.post(save_url, headers=member, json={
+                "game_id": room_id, "client_id": "browser-member", "my_seat": "C"})).json()["record"]
             assert saved["payload"]["public_showcase_eligible"] is True
             imported = (await client.post("/api/member/kifu/import", headers=member,
                                           json={"kifu_text": FIXTURE.read_text(encoding="utf-8-sig")})).json()["record"]
@@ -85,10 +103,14 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             draft_preview = (await client.post(f"{request}-preview", headers=member, json={})).json()
             preview = draft_preview["payload"]
             assert draft_preview["highlights"]["teamwork"] == "相方との連携"
-            posted = await client.post(request, headers=member, json=post_data)
+            assert preview["public_table"] == {"bottom": "A", "ai_seats": ["D"]}
+            assert (await client.post(request, headers=member, json=dict(post_data, public_table={}))).status_code == 422
+            posted = await client.post(request, headers=member, json=dict(post_data, author_name="非公開の名前"))
             assert posted.status_code == 200, posted.text
             post_id = posted.json()["id"]
             assert (await client.post(request, headers=member, json=post_data)).status_code == 409
+            assert (await client.post(request, headers=member, json=dict(
+                post_data, highlight_piece="B:receive:1", description="同じ棋譜の別の駒"))).status_code == 409
             assert (await client.get(admin_url, headers=member)).status_code == 401
             assert (await client.get(admin_url, headers=admin)).json()["items"][0]["status"] == "published"
             assert (await client.post(f"{admin_url}/{post_id}/publish", headers=admin, json={"privacy_checked": True})).status_code == 404
@@ -99,7 +121,7 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert entry["like_count"] == 0
             public = (await client.get(f"{url}/{post_id}")).json()["post"]
             assert public["payload"] == preview
-            assert set(preview) == {"anonymous", "dealer", "winner", "gained_score", "score_before", "score_after", "hand", "moves"}
+            assert set(preview) == {"anonymous", "dealer", "winner", "gained_score", "score_before", "score_after", "hand", "moves", "public_table"}
             assert preview["score_before"] == {"AC": 0, "BD": 0}
             assert (await client.post(f"{live_url}/preview", json=round_target)).status_code == 401
             assert (await client.post(f"{live_url}/preview", headers=other, json=round_target)).status_code == 403
@@ -111,7 +133,7 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert (await client.post(live_url, headers=member,
                                       json=dict(round_target, **post_data))).status_code == 409
             text = json.dumps(public, ensure_ascii=False)
-            for secret in ("publisher", "room-identifier", "PRIVATE", saved["id"], payload["player_names"]["B"], "move_times"):
+            for secret in ("publisher", "room-identifier", "PRIVATE", saved["id"], payload["player_names"]["B"], "move_times", "非公開の名前"):
                 assert secret not in text
 
             like_url = f"/api/member/showcase/{post_id}/like"
@@ -149,6 +171,8 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert (await client.get(f"{draft_url}/preview", headers=other)).status_code == 404
             assert (await client.get(f"{draft_url}/preview", headers=member)).json()["payload"] == preview
             assert (await client.post(f"{draft_url}/publish", headers=other, json=post_data)).status_code == 404
+            assert (await client.post(f"{draft_url}/publish", headers=member,
+                                      json=dict(post_data, highlight_piece="C:attack:1"))).status_code == 400
             assert (await client.post(f"{draft_url}/publish", headers=member, json=post_data)).status_code == 200
             published = (await client.get(f"{url}/{post_id}")).json()["post"]
             assert published["title"] == "相方との連携" and published["description"] == ""
@@ -162,12 +186,24 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             custom = dict(round_target, highlight_text="  終盤に相方へつないだ一手  ", confirmed=True)
             assert (await client.post(live_url, headers=member,
                                       json=dict(custom, highlight_text="  "))).status_code == 400
+            for invalid in ({"highlight_piece": "A:attack:0"}, {"highlight_piece": ["A:attack:1", "A:attack:2"]},
+                            {"highlight_piece": "B:pass:1"}, {"description": "し" * 301}):
+                assert (await client.post(live_url, headers=member, json={**custom, **invalid})).status_code == 422
+            assert (await client.post(live_url, headers=member,
+                                      json=dict(custom, highlight_piece="A:attack:4"))).status_code == 400
+            custom.update(highlight_piece="A:attack:3", description="  攻めの飛に注目。\nここが決め手です。  ",
+                          anonymous=False, author_name="  こさか ")
             direct_post = await client.post(live_url, headers=member, json=custom)
             assert direct_post.status_code == 200
             direct_id = direct_post.json()["id"]
             direct_record = (await client.get(f"{url}/{direct_id}")).json()["post"]
-            assert direct_record["payload"] == preview
+            assert direct_record["payload"] == dict(preview, highlight_piece="A:attack:3")
+            assert direct_record["description"] == "攻めの飛に注目。\nここが決め手です。"
+            assert (await client.get(url)).json()["items"][0]["description"] == direct_record["description"]
             assert direct_record["title"] == "終盤に相方へつないだ一手"
+            assert direct_record["author_name"] == "こさか"
+            assert (await client.get(url)).json()["items"][0]["author_name"] == "こさか"
+            assert "publisher" not in json.dumps(direct_record)
             assert library.list(member_token) == records_before
             assert (await client.delete(f"/api/member/showcase/{direct_id}", headers=member)).status_code == 200
             monkeypatch.setitem(game_app.GAMES, room_id, game)
@@ -178,9 +214,12 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
             assert (await client.get(url)).json()["items"] == []
 
             stored = (await client.post(save_url, headers=member, json={"game_id": room_id, "client_id": "browser-member"})).json()["record"]
-            new_post = await client.post(f"/api/member/kifu/{stored['id']}/showcase", headers=member, json=post_data)
+            new_post = await client.post(f"/api/member/kifu/{stored['id']}/showcase", headers=member,
+                                         json=dict(post_data, highlight_piece="B:receive:1", anonymous=False, author_name="ゲスト123"))
             assert new_post.status_code == 200
             published_url = f"{admin_url}/{new_post.json()['id']}"
+            assert "author_name" not in (await client.get(url)).json()["items"][0]
+            assert (await client.get(published_url, headers=admin)).json()["post"]["payload"]["highlight_piece"] == "B:receive:1"
             assert (await client.delete(published_url, headers=member)).status_code == 401
             assert (await client.delete(published_url, headers=admin)).status_code == 200
             assert (await client.get(url)).json()["items"] == []
@@ -192,6 +231,7 @@ def test_only_verified_public_participants_can_publish_and_manage_records(tmp_pa
     assert events[0][1]["status"] == "saved"
     auto = next(record for record in library.list(member_token) if not record["title"])
     assert library.access(member_token, auto["id"])["payload"]["public_showcase_eligible"] is True
+    assert library.access(member_token, auto["id"])["payload"]["showcase_seat"] == "A"
 
     game["password"] = "test-room-password"
     assert game_app._public_kifu_round_clients(game) == ()

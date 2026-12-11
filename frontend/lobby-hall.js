@@ -109,11 +109,18 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       detail.replaceChildren(el("h3", t("みんなの棋譜")));
       if (data.eventActive) detail.append(el("p", t("そろうごいた会を開催中です")));
       if (post) {
+        const author = el("p", t("投稿者") + "　" + (post.author_name || t("匿名")));
+        author.setAttribute("data-i18n-ignore", "");
+        detail.append(author);
         const board = el("div", "", "research-kifu-board hall-kifu-board");
         board.setAttribute("aria-label", t("棋譜の盤面"));
         renderKifu(post.payload, board);
         detail.append(board);
-        if (post.description) detail.append(el("p", post.description, "public-kifu-comment"));
+        if (post.description) {
+          const comment = el("p", post.description, "public-kifu-comment");
+          comment.setAttribute("data-i18n-ignore", "");
+          detail.append(comment);
+        }
       }
       if (kifuStatus) detail.append(el("p", t(kifuStatus)));
       detail.append(list);
@@ -214,6 +221,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
         title: t("みんなの棋譜"),
         rows: posts.map(postTitle),
         current: posts.findIndex(item => item.id === postId),
+        author: post ? t("投稿者") + "　" + (post.author_name || t("匿名")) : "",
         board: post ? kifuSnapshot(post.payload) : null,
         status: t(kifuStatus),
       },
@@ -524,7 +532,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       renderPanel();
       void refreshKifu();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261211walk");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261211byline");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),

@@ -19,9 +19,11 @@ def test_language_switcher_and_translation_runtime_are_loaded() -> None:
     assert "setSiteLanguage('en')" in html
     assert "openSiteInfo('support')" in html
     assert '"https://vrcgoita.com/support/"' in html
-    assert '<script src="/static/i18n-en.js?v=20261211lobby"></script>' in html
-    assert '<script src="/static/i18n.js?v=20261211lobby"></script>' in html
-    for label in ("一覧を見る", "前の公開部屋を表示", "次の公開部屋を表示", "着席中のプレイヤーがいます"):
+    assert '<script src="/static/i18n-en.js?v=20261211byline"></script>' in html
+    assert '<script src="/static/i18n.js?v=20261211byline"></script>' in html
+    for label in ("一覧を見る", "前の公開部屋を表示", "次の公開部屋を表示", "着席中のプレイヤーがいます",
+                  "みどころの駒（任意）", "選択解除", "説明（任意・300文字まで）", "見どころのタイトル",
+                  "投稿者", "匿名", "匿名を希望する", "匿名でも、あなたの席は盤面の下に表示されます。"):
         assert f'"{label}"' in i18n_en
         assert f'"{label}"' in i18n
     for source in ("参加した局の棋譜をサーバーに自動保存する", "初めての棋譜を保存しました！", "棋譜ライブラリを見る",

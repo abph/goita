@@ -40,6 +40,26 @@ const source = html.slice(html.indexOf('async function researchKifuApi('), html.
 
   // Compile every inline script as well as exercising the reused text exporter.
   for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(script[1]);
+  // Rotate the public display only. The actual player, winner, and annotation IDs must survive.
+  const boards = vm.createContext({currentUiLanguage: () => 'ja'});
+  vm.runInContext(html.slice(html.indexOf('const RESEARCH_KIFU_SEATS ='), html.indexOf('function renderResearchKifuBoard('))
+    + html.slice(html.indexOf('function lobbyHallKifuSnapshot('), html.indexOf('function syncLobbyHall(')), boards);
+  const record = {hand:{p0:'しし香香金銀角馬',p1:'馬馬しし香銀玉金',p2:'しし馬金銀角飛王',p3:'しししし香金銀飛'},
+    moves:[['1','し','馬'],['0','馬','銀']], winner:'A', highlight_piece:'B:attack:1'};
+  assert.equal(boards.lobbyHallKifuSnapshot(record).seats.A, 'A');
+  for (const bottom of 'ABCD') {
+    const view = boards.lobbyHallKifuSnapshot({...record, public_table:{bottom, ai_seats:[]}});
+    assert.equal(view.seats.A, bottom);
+    assert.equal(view.seats.C, 'CDAB'['ABCD'.indexOf(bottom)]);
+    assert.equal(view.winner, 'A');
+    assert.equal(view.pieces.length, 32);
+    const marked = view.pieces.filter(p => p.highlighted);
+    assert.equal(marked.length, 1);
+    assert.equal(marked[0].seat, 'B');
+    assert.equal(marked[0].moveNumber, 1);
+    assert.equal(view.seats[marked[0].side], 'B');
+    assert.equal(new Set(view.pieces.map(p => p.col + ',' + p.row)).size, 32);
+  }
   const exportSource = html.slice(html.indexOf('function researchKifuYamlValue('), html.indexOf('function downloadSelectedResearchKifu('));
   vm.runInContext(exportSource, context);
   const text = context.researchKifuDownloadText({payload: {dealer: 'A', hand: {p0: 'し', p1: 'し', p2: 'し', p3: 'し'}, game: [['0','し','し']], player_names: {A: 'Alice'}}});

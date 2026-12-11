@@ -638,8 +638,8 @@ export class HallScene {
     sign.texture.needsUpdate = true;
   }
 
-  paintBulletin(sign, {title, rows, current, board, status}, footer) {
-    const key = JSON.stringify([title, rows, current, board, status, footer]);
+  paintBulletin(sign, {title, rows, current, board, status, author}, footer) {
+    const key = JSON.stringify([title, rows, current, board, status, author, footer]);
     if (sign.key === key) return;
     sign.key = key;
     const {width, height} = sign.canvas;
@@ -664,12 +664,13 @@ export class HallScene {
     if (board) this.paintKifuBoard(context, board, 630, 134);
     context.fillStyle = "#183f46";
     context.font = "40px system-ui, sans-serif";
+    if (author && !status) signText(context, author, 30, 685, 550);
     if (status) signText(context, status, 30, rows.length ? 685 : 160, width - 60);
     signText(context, footer, 30, height - 33, width - 60);
     sign.texture.needsUpdate = true;
   }
 
-  paintKifuBoard(context, {pieces, winner, round, scores}, x, y) {
+  paintKifuBoard(context, {pieces, winner, round, scores, seats, aiSeats}, x, y) {
     const cell = 75;
     context.save();
     context.translate(x, y);
@@ -685,10 +686,11 @@ export class HallScene {
     }
     context.setLineDash([]);
     context.textAlign = "center";
-    for (const [seat, col, row] of KIFU_SEAT_LABELS) {
+    for (const [side, col, row] of KIFU_SEAT_LABELS) {
+      const seat = seats[side];
       context.save();
       context.translate(col * cell, row * cell);
-      context.rotate(KIFU_SEAT_ROTATIONS.get(seat));
+      context.rotate(KIFU_SEAT_ROTATIONS.get(side));
       context.fillStyle = "#f4efdf";
       context.fillRect(-71, -33, 142, 66);
       context.strokeStyle = seat === winner ? "#c24f16" : "#8b5a2b";
@@ -696,7 +698,7 @@ export class HallScene {
       context.strokeRect(-71, -33, 142, 66);
       context.fillStyle = "#a40000";
       context.font = "700 31px sans-serif";
-      context.fillText(seat, 0, 0);
+      context.fillText(aiSeats.includes(seat) ? seat + ":AI" : seat, 0, 0);
       context.restore();
     }
     context.fillStyle = "#f4efdf";
@@ -711,7 +713,14 @@ export class HallScene {
     for (const piece of pieces) {
       context.save();
       context.translate((piece.col - 0.5) * cell, (piece.row - 0.5) * cell);
-      context.rotate(KIFU_SEAT_ROTATIONS.get(piece.seat));
+      context.rotate(KIFU_SEAT_ROTATIONS.get(piece.side));
+      if (piece.highlighted) {
+        context.fillStyle = "#fff2ae";
+        context.fillRect(-36, -36, 72, 72);
+        context.strokeStyle = "#d8620e";
+        context.lineWidth = 6;
+        context.strokeRect(-34, -34, 68, 68);
+      }
       context.globalAlpha = piece.unused || piece.faceDown ? 0.42 : 1;
       context.fillStyle = piece.finalAttack ? "#f1c94c" : piece.unused ? "#ece6d8" : "#f5dfa1";
       context.beginPath();
@@ -732,7 +741,7 @@ export class HallScene {
       if (!piece.moveNumber) continue;
       context.save();
       context.translate((piece.col - 0.5) * cell, (piece.row - 0.5) * cell);
-      context.rotate(KIFU_SEAT_ROTATIONS.get(piece.seat));
+      context.rotate(KIFU_SEAT_ROTATIONS.get(piece.side));
       context.beginPath();
       context.arc(0, -cell / 2, 15, 0, 2 * Math.PI);
       context.fillStyle = "#fff";

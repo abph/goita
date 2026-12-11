@@ -4282,6 +4282,7 @@ def _preserve_match_progress(new_game: dict, old_game: dict) -> None:
     )
     new_game["last_completed_kifu_round_id"] = old_game.get("last_completed_kifu_round_id")
     new_game["last_completed_kifu_public_clients"] = old_game.get("last_completed_kifu_public_clients", ())
+    new_game["last_completed_kifu_public_seats"] = dict(old_game.get("last_completed_kifu_public_seats", {}))
     if "achievement_match" in old_game:
         new_game["achievement_match"] = copy.deepcopy(old_game["achievement_match"])
 
@@ -5245,6 +5246,10 @@ def _handle_round_finish(game: Dict[str, Any], state: GoitaState, action: Tuple[
             game["last_completed_kifu_round_id"] = game.get("member_kifu_round_id")
             game["last_completed_kifu_players"] = tuple(_achievement_human_roster(game).values())
             game["last_completed_kifu_public_clients"] = _public_kifu_round_clients(game)
+            game["last_completed_kifu_public_seats"] = {
+                client: seat for seat, client in _achievement_human_roster(game).items()
+                if client in game["last_completed_kifu_public_clients"]
+            }
             _record_game_achievements(game)
             if _practice_replay_is_supported(game):
                 game["practice_replay_source"] = _practice_replay_source(game)
@@ -12169,7 +12174,8 @@ def _public_kifu_round_snapshot(request: Request, game_id: str, round_id: str, c
     snapshot = game.get("last_completed_kifu")
     if not snapshot or round_id != game.get("last_completed_kifu_round_id"):
         raise HTTPException(409, "紹介できる局が切り替わりました。最新の局を選んでください。")
-    return dict(snapshot, public_showcase_eligible=True)
+    return dict(snapshot, public_showcase_eligible=True,
+                showcase_seat=game.get("last_completed_kifu_public_seats", {}).get(client_id))
 
 
 def _member_kifu_snapshot(request: Request, game_id: str, anonymous: bool, *, client_id: str = "") -> Dict[str, Any]:
@@ -12190,6 +12196,8 @@ def _member_kifu_snapshot(request: Request, game_id: str, anonymous: bool, *, cl
     snapshot["public_showcase_eligible"] = _can_showcase_kifu(
         game_id, game, client_id, request.cookies.get(MEMBER_COOKIE, ""),
     )
+    if snapshot["public_showcase_eligible"]:
+        snapshot["showcase_seat"] = game.get("last_completed_kifu_public_seats", {}).get(client_id)
     if anonymous:
         snapshot["player_names"] = {seat: f"プレイヤー{seat}" for seat in ALL_SEATS}
     snapshot["anonymous"] = anonymous
@@ -12236,6 +12244,7 @@ async def share_member_kifu(
     if not isinstance(payload, dict):
         raise HTTPException(status_code=409, detail="棋譜データを共有できません。")
     payload["my_seat"] = ""
+    payload.pop("showcase_seat", None)
     player_name = _sanitize_player_name(
         game.get("player_names", {}).get(data.seat, "")
     )

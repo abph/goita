@@ -74,17 +74,17 @@
   color: #815b34;
 }
 #lobbyCommunityKifu {
-  max-width: 660px;
-  margin: 16px auto 0;
+  max-width: 524px;
+  margin: 14px auto 0;
   padding: 0 14px;
 }
 #lobbyCommunityKifuTitle {
   display: flex;
   align-items: center;
   gap: 18px;
-  margin: 0 0 16px;
-  color: #4e3825;
-  font-size: 18px;
+  margin: 0 0 10px;
+  color: #705b48;
+  font-size: 15px;
 }
 #lobbyCommunityKifuTitle::before, #lobbyCommunityKifuTitle::after {
   content: "";
@@ -94,24 +94,23 @@
 }
 .lobby-kifu-content {
   display: grid;
-  grid-template-columns: minmax(0, 254px) minmax(0, 1fr);
-  max-width: 568px;
+  grid-template-columns: 190px minmax(0, 1fr);
+  max-width: 504px;
   margin: auto;
   align-items: center;
-  gap: 24px;
+  gap: 18px;
 }
 .lobby-kifu-preview {
   position: relative;
-  padding: 5px;
-  border: 2px solid #8b5a2b;
-  border-radius: 5px;
+  padding: 3px;
+  border: 1px solid #a57848;
+  border-radius: 3px;
   background: #d1ab75;
-  box-shadow: 0 3px 6px #422d1617;
 }
 #lobbyKifuBoard { --research-gap: 2px; --research-cell: minmax(0, 1fr); width: 100%; aspect-ratio: 1; }
 #lobbyKifuBoard .research-kifu-piece span { font-size: 6.25cqw; transform: translateY(1px); }
 #lobbyKifuBoard .research-kifu-center-score { font-size: 4cqw; padding: 1px; }
-#lobbyKifuBoard .research-kifu-move-number { min-width: 13px; height: 13px; font-size: 8px; }
+#lobbyKifuBoard .research-kifu-move-number { min-width: 10px; height: 10px; font-size: 7px; padding: 0; }
 #lobbyKifuBoard .research-kifu-seat-heading { font-size: 5cqw; }
 #lobbyKifuInspect {
   position: absolute;
@@ -142,13 +141,28 @@
   box-shadow: none;
   background: transparent;
   text-align: left;
-  font-size: 13px;
+  font-size: 12px;
   color: #483420;
   line-height: 1.55;
 }
 #lobbyKifuChoices button:hover { background: #faf6eb; }
-#lobbyKifuChoices button[aria-pressed="true"] { background: #faf0d9; border-left-color: #a26632; font-weight: 700; }
+#lobbyKifuChoices button[aria-pressed="true"] { background: #faf4e9; border-left-color: #b98452; }
 #lobbyKifuChoices button > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lobbyKifuChoices .lobby-kifu-author {
+  flex: none;
+  margin-left: auto;
+  max-width: 35%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #76644f;
+  font-size: 11px;
+}
+.public-kifu-author { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: #705c49; }
+.public-kifu-author span:last-child { overflow-wrap: anywhere; color: #423223; }
+.public-kifu-privacy { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.public-kifu-privacy small { flex-basis: 100%; }
+.public-kifu-privacy .public-kifu-author { font-size: inherit; }
 #lobbyKifuChoices .public-kifu-like-count { color: #864335; font-size: 12px; }
 #lobbyKifuAll { margin: 12px 0 0; padding: 5px 14px; font-size: 12px; }
 #lobbyKifuStatus { color: #705c49; font-size: 13px; }
@@ -158,9 +172,15 @@
   #lobbyRoomPager.is-paged .room-heading { width: min(110px, calc(100% - 14px)); }
   #lobbyRoomPager .room-page-arrow { font-size: 15px; }
   #lobbyCommunityKifu { margin-top: 12px; }
-  #lobbyCommunityKifuTitle { font-size: 16px; margin-bottom: 12px; }
-  .lobby-kifu-content { grid-template-columns: minmax(0, 1fr); max-width: 338px; gap: 12px; }
-  .lobby-kifu-preview { width: min(100%, 254px); box-sizing: border-box; margin: auto; }
+  #lobbyCommunityKifuTitle { font-size: 14px; }
+  .lobby-kifu-content { grid-template-columns: min(46%, 160px) minmax(0, 1fr); max-width: 388px; gap: 10px; }
+  #lobbyKifuBoard { --research-gap: 1px; }
+  #lobbyKifuBoard .research-kifu-move-number { min-width: 8px; height: 8px; font-size: 6px; }
+  #lobbyKifuBoard .research-kifu-seat-label { border-width: 1px; }
+  #lobbyKifuChoices button { gap: 4px; padding: 5px 4px; }
+  #lobbyKifuChoices .public-kifu-like-count { font-size: 10px; }
+  #lobbyKifuChoices .lobby-kifu-author { display: none; }
+  #lobbyKifuAll { margin-top: 6px; padding: 4px 9px; }
 }
 
 .public-kifu-list {
@@ -197,6 +217,9 @@
 }
 
 .public-kifu-dialog::backdrop { background: rgb(0 0 0 / 38%); }
+.public-kifu-dialog .research-kifu-board-wrap { box-sizing: border-box; width: min(100%, 369px); }
+.public-kifu-dialog .research-kifu-board { --research-cell: minmax(0, 1fr); width: 100%; aspect-ratio: 1; }
+.public-kifu-dialog .research-kifu-center-score { font-size: min(13px, 3.85cqw); padding: 1px; }
 .public-kifu-dialog-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .public-kifu-dialog-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .public-kifu-dialog-header h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
@@ -212,7 +235,53 @@
 .public-kifu-dialog [role="status"]:empty { display: none; }
 .public-kifu-form { display: grid; gap: 9px; }
 .public-kifu-form label:not(.public-kifu-confirm) { display: grid; gap: 3px; }
-.public-kifu-form input[type="text"] { box-sizing: border-box; width: 100%; font: inherit; }
+.public-kifu-form input[type="text"], .public-kifu-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  padding: 6px 8px;
+}
+.public-kifu-form textarea { resize: vertical; border: 1px solid #b7904c; border-radius: 6px; }
+.public-kifu-form small { color: #675240; }
+.public-kifu-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 14px;
+}
+.public-kifu-picker button { margin: 0; font-size: 12px; padding: 4px 10px; }
+.public-kifu-mark-label { text-align: center; font-weight: bold; color: #934007; }
+.public-kifu-dialog .public-kifu-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  cursor: pointer;
+}
+.public-kifu-dialog .public-kifu-pick:focus-visible,
+.public-kifu-dialog .public-kifu-pick:hover { outline: 2px dashed #954500; outline-offset: -2px; }
+.research-kifu-cell.is-kifu-highlight {
+  background: #fff2ae;
+  border-color: transparent;
+  outline: 3px solid #d8620e;
+  outline-offset: -1px;
+}
+#lobbyKifuBoard .is-kifu-highlight { outline-width: 2px; }
+.public-kifu-list li > div:first-child { min-width: 0; }
+.public-kifu-list .public-kifu-comment {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .public-kifu-form button { justify-self: start; }
 .public-kifu-pagination { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .public-kifu-list-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
