@@ -108,6 +108,7 @@ from backend.score_attack_audit import (
 from backend.trace_results import TraceStore, get_trace_store
 from backend.score_rooms import ScoreRoomGuard, score_lifespan, is_score_room, IDLE_SECONDS
 from backend.discord_voice import DiscordVoicePresence, is_discord_id
+from backend.hall_presence import HallPresence
 from backend.member_room_api import create_member_room_router
 from backend.member_kifu import MemberKifuStore
 from backend.member_kifu_auto import save_connected_round, send_save_result
@@ -427,6 +428,7 @@ AI_HELP_SEMAPHORE = asyncio.Semaphore(4)
 # =========================================================
 class ConnectionManager:
     def __init__(self):
+        self.hall = HallPresence()
         self.active_connections: Dict[str, List[WebSocket]] = {}
         self.client_connections: Dict[Tuple[str, str], Set[WebSocket]] = {}
         self.client_names: Dict[Tuple[str, str], str] = {}
@@ -467,6 +469,7 @@ class ConnectionManager:
             _mark_room_cleanup_active(game_id)
 
     def disconnect(self, websocket: WebSocket, game_id: str, client_id: str = "") -> bool:
+        self.hall.leave(websocket)
         if game_id in self.active_connections:
             if websocket in self.active_connections[game_id]:
                 self.active_connections[game_id].remove(websocket)
@@ -1984,9 +1987,19 @@ async def websocket_endpoint(
         await manager.broadcast_update("lobby")
     try:
         while True:
-            await websocket.receive_text()
+            message = await websocket.receive_text()
+            if message.startswith("hall:"):
+                if message == "hall:leave":
+                    manager.hall.leave(websocket)
+                elif message == "hall:watch":
+                    _watch_hall(websocket, game_id, client_id, name)
+                else:
+                    manager.hall.move(websocket, message[5:])
+                continue
             manager.touch_client(game_id, client_id)
     except WebSocketDisconnect:
+        pass
+    finally:
         is_fully_disconnected = manager.disconnect(websocket, game_id, client_id)
         await manager.broadcast_update(game_id)
         if game_id != "lobby":
@@ -2696,7 +2709,8 @@ class ChatAiRequest(ChatRequest):
 class HallChatRequest(BaseModel):
     seat: str
     client_id: str = Field(min_length=1, max_length=100)
-    message: str = Field(min_length=1, max_length=80)
+    message: str = Field(default="", max_length=80)
+    stamp_id: str = Field(default="", max_length=32)
 
 
 class ResetConfigBody(BaseModel):
@@ -11504,8 +11518,22 @@ HALL_CHAT_TABLES = (MAIN_GIDS - {MEETING_ROOM_GID}) | frozenset(GATHERING_TABLE_
 
 
 def _hall_chat_table(game_id, game):
+    gathering = game_id in GATHERING_TABLE_IDS and GATHERING_EVENT_SETTINGS["enabled"] and game.get("gathering_match")
     return (game_id in HALL_CHAT_TABLES and not game.get("password")
-            and not game.get("hidden_from_lobby") and not game.get("trace_mode"))
+            and (gathering or not game.get("hidden_from_lobby")) and not game.get("trace_mode"))
+
+
+def _watch_hall(socket, game_id, client_id, name):
+    if not client_id or socket in manager.hall.visitors:
+        return
+    scheme = "https" if socket.url.scheme == "wss" else "http"
+    if socket.headers.get("origin") != f"{scheme}://{socket.url.netloc}":
+        return
+    if game_id != "lobby" and not _hall_chat_table(game_id, GAMES.get(game_id, {})):
+        return
+    # Only lobby visitors walk. Seated players already have a table avatar.
+    can_walk = game_id == "lobby" and not MEMBER_STORE.is_operator_session(_achievement_socket_token(socket))
+    manager.hall.watch(socket, client_id, _sanitize_player_name(name), can_walk=can_walk)
 
 
 @app.post("/games/{game_id}/hall_chat")
@@ -11518,8 +11546,9 @@ async def post_hall_chat(game_id: str, req: HallChatRequest, request: Request):
     _require_human_seat_owner(game, seat, req.client_id)
     if not manager.client_connections.get((game_id, req.client_id)):
         raise HTTPException(403, "卓に接続してから送信してください。")
-    message = _sanitize_chat_message(req.message)
-    if not message:
+    stamp_id, _ = _validated_chat_stamp(req.stamp_id)
+    message = "" if stamp_id else _sanitize_chat_message(req.message)
+    if not message and not stamp_id:
         raise HTTPException(400, "メッセージを入力してください。")
     now = time.monotonic()
     last_sent = game.setdefault("hall_chat_last_sent", {})
@@ -11527,7 +11556,7 @@ async def post_hall_chat(game_id: str, req: HallChatRequest, request: Request):
         raise HTTPException(429, "少し待ってから送信してください。")
     last_sent[seat] = now
     return await _post_room_chat_message(
-        game_id, ChatRequest(seat=seat, client_id=req.client_id, message=message), request, hall=True,
+        game_id, ChatRequest(seat=seat, client_id=req.client_id, message=message, stamp_id=stamp_id), request, hall=True,
     )
 
 

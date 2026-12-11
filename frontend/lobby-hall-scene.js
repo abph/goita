@@ -43,6 +43,8 @@ export class HallScene {
     this.pitch = -0.16;
     this.eyeHeight = 2.05;
     this.sitting = null;
+    this.walkers = new Map();
+    this.walkerRows = [];
     this.seatedDrag = null;
     this.locked = false;
     this.playerPage = 0;
@@ -82,6 +84,8 @@ export class HallScene {
       this.disposeModels();
       this.roomKey = roomKey;
       this.build(rooms);
+      this.walkers.clear();
+      this.setWalkers(this.walkerRows);
     }
     this.panelData = panels;
     this.paintPanels();
@@ -191,6 +195,13 @@ export class HallScene {
     this.box(this.avatar, [0.34, 0.12, 0.31], [0, 1.13, 0], "hair");
     this.box(this.avatar, [0.10, 0.13, 0.06], [0, 0.96, 0.16], "face");
     this.legs = [-0.10, 0.10].map(x => this.box(this.avatar, [0.14, 0.35, 0.18], [x, 0.18, 0], "shoes"));
+    // Share geometry across walkers, but keep the local fade effect separate.
+    this.walkerTemplate = this.avatar.clone();
+    for (const mesh of this.walkerTemplate.children) {
+      const {suit, face, hair, playerSuit, seatedFace, seatedHair, leg} = this.materials;
+      mesh.material = mesh.material === suit ? playerSuit : mesh.material === face ? seatedFace
+        : mesh.material === hair ? seatedHair : leg;
+    }
     this.avatarMaterials = [this.materials.suit, this.materials.face, this.materials.hair, this.materials.shoes];
     for (const material of this.avatarMaterials) material.transparent = true;
     this.avatar.position.set(0, 0, this.depth / 2 - 2.04);
@@ -198,6 +209,62 @@ export class HallScene {
     this.scene.add(this.avatar);
     this.avatarName = this.sign([0, 1.35, 0], [1.35, 0.21], true, [512, 80]);
     this.avatar.add(this.avatarName.mesh);
+  }
+
+  setWalkers(rows) {
+    this.walkerRows = rows;
+    const visible = new Set();
+    for (const [id, name, x, z, yaw] of rows) {
+      if (Math.abs(x) > ROOM_HALF_WIDTH || Math.abs(z) > this.depth / 2) continue;
+      visible.add(id);
+      let walker = this.walkers.get(id);
+      if (!walker) {
+        const body = this.walkerTemplate.clone();
+        const legs = body.children.slice(-2);
+        const label = this.sign([0, 1.35, 0], [1.35, 0.21], true, [512, 80]);
+        body.add(label.mesh);
+        this.paintNameplate(label, name);
+        label.mesh.visible = Boolean(label.key);
+        body.position.set(x, 0, z);
+        body.rotation.y = yaw;
+        this.scene.add(body);
+        walker = {body, legs, label, x, z, yaw, start: null};
+        this.walkers.set(id, walker);
+      }
+      if (walker.x === x && walker.z === z && walker.yaw === yaw) continue;
+      const {position, rotation} = walker.body;
+      const angle = yaw - rotation.y;
+      walker.start = {
+        time: performance.now(), x: position.x, z: position.z, yaw: rotation.y,
+        turn: Math.atan2(Math.sin(angle), Math.cos(angle)),
+      };
+      Object.assign(walker, {x, z, yaw});
+    }
+    for (const [id, {body, label}] of this.walkers) {
+      if (visible.has(id)) continue;
+      this.scene.remove(body);
+      this.walkers.delete(id);
+      this.signs.splice(this.signs.indexOf(label), 1);
+      label.texture.dispose();
+      label.mesh.material.dispose();
+    }
+    this.scheduleFrame();
+  }
+
+  animateWalkers(time) {
+    for (const walker of this.walkers.values()) {
+      const {body, legs, start, x, z, yaw} = walker;
+      if (!start) continue;
+      const progress = THREE.MathUtils.clamp((time - start.time) / 200, 0, 1);
+      body.position.set(THREE.MathUtils.lerp(start.x, x, progress), 0, THREE.MathUtils.lerp(start.z, z, progress));
+      body.rotation.y = progress === 1 ? yaw : start.yaw + start.turn * progress;
+      const walking = progress < 1 && (start.x !== x || start.z !== z);
+      legs.forEach((leg, i) => {
+        leg.rotation.x = walking && !this.reduceMotion ? Math.sin(time / 77 + i * Math.PI) * 0.52 : 0;
+      });
+      if (progress === 1) walker.start = null;
+      else this.scheduleFrame();
+    }
   }
 
   box(parent, size, position, name) {
@@ -761,6 +828,17 @@ export class HallScene {
     if (roomId && !seat) return;
     if (roomId === this.sitting?.roomId && seat === this.sitting?.seat) return;
     this.unlock();
+    if (!roomId && this.sitting) {
+      const center = this.tables.get(this.sitting.roomId)?.board.position;
+      const [, dx, dz] = SEATS.find(([id]) => id === this.sitting.seat);
+      if (center) {
+        const x = center.x + dx * 1.48, z = center.z + dz * 1.48;
+        if (this.canMoveTo(x, z)) {
+          this.avatar.position.set(x, 0, z);
+          this.yaw = Math.atan2(-dx, -dz);
+        }
+      }
+    }
     this.sitting = roomId ? {roomId, seat, yaw: 0, pitch: 0} : null;
     this.draw();
   }
@@ -852,6 +930,7 @@ export class HallScene {
 
   animate(time) {
     this.frame = 0;
+    this.animateWalkers(time);
     const elapsed = this.lastTime ? Math.min((time - this.lastTime) / 1000, 0.05) : 0;
     this.lastTime = time;
     let moving = false;

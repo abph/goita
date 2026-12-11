@@ -146,6 +146,17 @@ body.hall-playing #gameView { display: none !important; }
 .hall-chat-form { margin-top: 14px; }
 .hall-chat-form label { display: block; margin-bottom: 4px; font-size: 12px; }
 .hall-chat-entry { display: flex; gap: 4px; }
+.hall-chat-entry .chat-stamp-button { flex: none; padding: 0; width: 34px; font-size: 21px; }
+.hall-chat-entry .chat-stamp-button[aria-expanded="true"] { background: #245963; color: white; }
+#hallStampPicker {
+  position: static;
+  max-height: 165px;
+  margin-top: 4px;
+  box-shadow: none;
+  border: 1px solid #bdcdc7;
+  background: #eef3f1;
+}
+#hallStampPicker .chat-stamp-choice { border-color: #bdcdc7; color: #244044; }
 .hall-chat-entry input {
   flex: 1 1 0;
   min-width: 0;

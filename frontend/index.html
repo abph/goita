@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=20261210highlight" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211heading" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211walk" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5949,9 +5949,11 @@
           <form class="hall-chat-form">
             <label for="hallChatMessage">会場チャット</label>
             <div class="hall-chat-entry">
+              <button type="button" class="hall-control chat-stamp-button" aria-label="スタンプ" aria-expanded="false" aria-controls="hallStampPicker">☺</button>
               <input id="hallChatMessage" name="message" maxlength="80" required autocomplete="off">
               <button class="hall-control" type="submit">送信</button>
             </div>
+            <div id="hallStampPicker" class="chat-stamp-picker" aria-label="スタンプ一覧" hidden></div>
             <p class="hall-chat-status" role="status"></p>
           </form>
         </div>
@@ -10506,6 +10508,7 @@ function connectWS(targetGid) {
 
     socket.onopen = () => {
         startSocketHeartbeat();
+        lobbyHall?.resumePresence();
         if (currentWsGid !== "lobby") {
             refresh();
         }
@@ -10516,6 +10519,8 @@ function connectWS(targetGid) {
             const data = JSON.parse(event.data);
             if (data.type === "member_kifu_auto") {
                 window.goitaMembers?.automaticKifuResult(data);
+            } else if (data.type === "hall_walkers") {
+                if (event.target === socket) lobbyHall?.showWalkers(data.walkers);
             } else if (data.type === "hall_chat") {
                 lobbyHall?.showChat(data);
             } else if (data.type === "board_stamp" && targetGid === gid) {
@@ -10544,6 +10549,7 @@ function connectWS(targetGid) {
     };
 
     socket.onclose = (event) => {
+        lobbyHall?.showWalkers([]);
         cancelAutomaticPass(true);
         stopSocketHeartbeat();
         if (isPersonalScoreRoom(targetGid) && [4001,4403].includes(event.code)) { void leaveExpiredScoreRoom(); return; }
@@ -12350,10 +12356,15 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211heading");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211walk");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
+                    sendPresence: message => {
+                        if (socket?.readyState !== WebSocket.OPEN) return false;
+                        socket.send("hall:" + message);
+                        return true;
+                    },
                     enter: async (room, seat) => {
                         const keepHall = !!seat;
                         if (keepHall) mountLobbyHallGame(room.id);
@@ -12384,12 +12395,17 @@ async function openLobbyHall(button) {
                     renderKifu: (payload, container) => renderResearchKifuBoard(payload, {container}),
                     kifuSnapshot: lobbyHallKifuSnapshot,
                     openContact: () => openSiteInfo("contact"),
-                    sendChat: async (room, message) => {
+                    fillStamps: (picker, send) => {
+                        for (const stamp of availableChatStamps("lobby")) {
+                            appendChatStampChoice(picker, stamp, () => send(stamp.id));
+                        }
+                    },
+                    sendChat: async (room, message, stampId) => {
                         if (gid !== room || isSpectator()) throw new Error("卓に着席してから送信してください。");
                         const response = await fetch(`/games/${encodeURIComponent(room)}/hall_chat`, {
                             method: "POST",
                             headers: {"Content-Type": "application/json", "X-Goita-Member": "1"},
-                            body: JSON.stringify({seat: mySeat, client_id: clientId, message}),
+                            body: JSON.stringify({seat: mySeat, client_id: clientId, message, stamp_id: stampId}),
                         });
                         if (!response.ok) {
                             const data = await response.json().catch(() => ({}));
@@ -17066,16 +17082,19 @@ function initializeChatStampPickers(){
       label.append(checkbox, uiText("点数欄に表示"));
       picker.appendChild(label);
     }
-    const showAllStamps = (kind === "lobby" && window.goitaMembers?.canUseAllStamps())
-      || (kind === "room" && (PRIVATE_ROOM_IDS.has(gid) || gid === DEBUG_GID
-        || (MAIN_ROOM_IDS.has(gid) && window.goitaMembers?.canUseAllStamps())));
-    const availableStamps = CHAT_STAMP_DEFINITIONS.filter((definition) => definition.rewardOnly
-      ? window.goitaMembers?.canUseChampionStamp()
-      : showAllStamps || PUBLIC_CHAT_STAMP_IDS.has(definition.id));
-    for(const definition of availableStamps){
+    for(const definition of availableChatStamps(kind)){
       appendChatStampChoice(picker, definition, () => sendChatStamp(kind, definition.id));
     }
   }
+}
+
+function availableChatStamps(kind){
+  const showAllStamps = (kind === "lobby" && window.goitaMembers?.canUseAllStamps())
+    || (kind === "room" && (PRIVATE_ROOM_IDS.has(gid) || gid === DEBUG_GID
+      || (MAIN_ROOM_IDS.has(gid) && window.goitaMembers?.canUseAllStamps())));
+  return CHAT_STAMP_DEFINITIONS.filter((definition) => definition.rewardOnly
+    ? window.goitaMembers?.canUseChampionStamp()
+    : showAllStamps || PUBLIC_CHAT_STAMP_IDS.has(definition.id));
 }
 
 function roomCanSendCenterStamp(){

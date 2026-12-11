@@ -3,7 +3,7 @@ const WALLS = [
 ];
 const SEATS = ["A", "B", "C", "D"];
 
-export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, refreshBoards, renderKifu, kifuSnapshot, sendChat, ads }) {
+export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, refreshBoards, renderKifu, kifuSnapshot, sendChat, fillStamps, sendPresence, ads }) {
   // The lobby is hidden by enterRoom while the dialog stays open.
   document.body.append(dialog);
   const stage = dialog.querySelector(".hall-stage");
@@ -25,6 +25,10 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   const chatInput = chatForm.elements.message;
   const chatSend = chatForm.querySelector('button[type="submit"]');
   const chatStatus = chatForm.querySelector(".hall-chat-status");
+  const stampButton = chatForm.querySelector(".chat-stamp-button");
+  const stampPicker = chatForm.querySelector(".chat-stamp-picker");
+  let presenceTimer = 0;
+  let lastPose = "";
   let data = { rooms: [], peopleRows: [], boards: [], eventActive: false, localName: "" };
   let selected = { kind: "rooms" };
   let renderer = null;
@@ -321,6 +325,22 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     viewHelp.textContent = t("右ドラッグで視点を動かす");
     chatForm.querySelector("label").textContent = t("会場チャット");
     chatSend.textContent = t("送信");
+    stampButton.title = t("スタンプ");
+    stampButton.setAttribute("aria-label", stampButton.title);
+    stampPicker.setAttribute("aria-label", t("スタンプ一覧"));
+  }
+
+  function publishPose() {
+    if (!renderer || playingRoom || !dialog.open) return;
+    const {x, z} = renderer.avatar.position;
+    const pose = JSON.stringify([+x.toFixed(2), +z.toFixed(2), +renderer.yaw.toFixed(3)]);
+    if (pose !== lastPose && sendPresence(pose)) lastPose = pose;
+  }
+
+  function resumePresence() {
+    if (!renderer || !dialog.open) return;
+    lastPose = "";
+    if (sendPresence("watch")) publishPose();
   }
 
   async function join(roomId, seat = "") {
@@ -366,6 +386,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     selected = {kind: "rooms"};
     chatInput.value = "";
     chatStatus.textContent = "";
+    hideStamps();
     dialog.classList.remove("hall-playing");
     renderer?.sit();
     lockButton.hidden = !renderer;
@@ -394,6 +415,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     session++;
     clearInterval(boardTimer);
     clearInterval(adTimer);
+    clearInterval(presenceTimer);
+    if (renderer) sendPresence("leave");
     adRequest?.abort();
     kifuRequest?.abort();
     postRequest?.abort();
@@ -420,25 +443,47 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     activate({kind: "rooms"});
     if (!stage.hidden) lockButton.focus();
   });
-  chatForm.addEventListener("submit", async event => {
+  function hideStamps() {
+    stampPicker.hidden = true;
+    stampButton.setAttribute("aria-expanded", "false");
+  }
+  stampButton.addEventListener("click", () => {
+    if (!stampPicker.hidden) return hideStamps();
+    stampPicker.replaceChildren();
+    fillStamps(stampPicker, id => {
+      hideStamps();
+      chatInput.focus();
+      void submitChat(id);
+    });
+    stampPicker.hidden = false;
+    stampButton.setAttribute("aria-expanded", "true");
+    stampPicker.querySelector("button")?.focus();
+  });
+  dialog.addEventListener("click", event => {
+    if (!stampButton.contains(event.target) && !stampPicker.contains(event.target)) hideStamps();
+  });
+  chatForm.addEventListener("submit", event => {
     event.preventDefault();
-    const message = chatInput.value.trim();
-    if (!playingRoom || chatSend.disabled || !message) return;
+    void submitChat();
+  });
+  async function submitChat(stampId = "") {
+    const message = stampId ? "" : chatInput.value.trim();
+    if (!playingRoom || chatSend.disabled || (!message && !stampId)) return;
     const room = playingRoom;
     chatStatus.textContent = "";
-    chatSend.disabled = true;
+    chatSend.disabled = stampButton.disabled = true;
     try {
-      await sendChat(room, message);
+      await sendChat(room, message, stampId);
       if (playingRoom === room) {
-        if (chatInput.value.trim() === message) chatInput.value = "";
+        if (!stampId && chatInput.value.trim() === message) chatInput.value = "";
         chatStatus.textContent = t("送信しました。");
       }
     } catch (error) {
       if (playingRoom === room) chatStatus.textContent = t(error.message);
     } finally {
-      chatSend.disabled = false;
+      chatSend.disabled = stampButton.disabled = false;
     }
-  });
+  }
   window.addEventListener("goita-public-kifu-published", () => {
     if (dialog.open) void refreshKifu();
   });
@@ -453,7 +498,10 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   });
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
-    if (renderer?.locked) renderer.unlock();
+    if (!stampPicker.hidden) {
+      hideStamps();
+      stampButton.focus();
+    } else if (renderer?.locked) renderer.unlock();
     else if (!playingRoom && !joining && performance.now() - unlockedAt > 300) closeHall();
   });
 
@@ -476,7 +524,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       renderPanel();
       void refreshKifu();
       try {
-        const { HallScene } = await import("./lobby-hall-scene.js?v=20261211turn");
+        const { HallScene } = await import("./lobby-hall-scene.js?v=20261211walk");
         if (!dialog.open || session !== token) return;
         renderer = new HallScene(stage.querySelector("canvas"), {
           onActivate: target => targetedAction(target)?.run?.(),
@@ -497,6 +545,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
         }, 2500);
         void refreshAd();
         adTimer = setInterval(refreshAd, 60000);
+        resumePresence();
+        presenceTimer = setInterval(publishPose, 200);
       } catch (error) {
         if (!dialog.open || session !== token) return;
         renderer?.destroy();
@@ -509,6 +559,10 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     },
     close: closeHall,
     endPlay,
+    resumePresence,
+    showWalkers(walkers) {
+      if (dialog.open) renderer?.setWalkers(walkers);
+    },
     showChat({room_id, seat, message}) {
       if (dialog.open) renderer?.showChatBubble(room_id, seat, message);
     },
@@ -518,6 +572,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       match = next;
       const name = seat && (data.localName || next.room.avatarNames[seat]);
       chatForm.hidden = !seat;
+      if (!seat) hideStamps();
       matchTitle.textContent = seat
         ? `${t(next.room.name)} · ${seat}${name ? ` ${name}` : ""}`
         : t(next.room.name);
