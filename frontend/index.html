@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=20261210highlight" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261210showcase" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211heading" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5917,6 +5917,10 @@
       <div>
         <h2 id="lobbyHallTitle">どこかの集会室</h2>
         <p class="hall-help">WASDで移動、マウスで視点移動、Eで操作、Escでカーソルに戻ります。</p>
+        <div class="hall-match-heading" data-i18n-ignore>
+          <strong class="hall-match-title"></strong>
+          <span class="hall-match-score"></span>
+        </div>
       </div>
       <label class="hall-eye-height"><span>目線の高さ</span>
         <input type="range" min="1.40" max="2.65" step="0.05" value="2.05">
@@ -5933,12 +5937,10 @@
         <div class="hall-round-overlay"></div>
       </div>
       <aside class="hall-side">
-        <div class="hall-tabs"></div>
+        <button class="hall-detail-close hall-control" type="button">閉じる</button>
         <div class="hall-detail"></div>
         <div class="hall-match">
-          <h3 class="hall-match-title"></h3>
           <p class="hall-match-status" aria-live="polite"></p>
-          <p class="hall-match-score"></p>
           <div class="hall-match-seats"></div>
           <div class="hall-match-host"></div>
           <p class="hall-view-help">右ドラッグで視点を動かす</p>
@@ -12330,7 +12332,6 @@ function syncLobbyHall() {
         }),
         localName: personalSettings.playerName || "",
         eventActive,
-        people: lobbySitePeople,
         peopleRows: lobbySitePeople.map(person => [
             person.name_is_default ? uiText(person.name || "ゲスト") : String(person.name || "ゲスト"),
             formatLobbyPersonLocation(person),
@@ -12349,11 +12350,10 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211live");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211heading");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
-                    peopleFragment: buildSitePeopleFragment,
                     enter: async (room, seat) => {
                         const keepHall = !!seat;
                         if (keepHall) mountLobbyHallGame(room.id);

@@ -46,6 +46,8 @@ body.hall-playing #gameView { display: none !important; }
   border-radius: 6px;
 }
 .hall-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 255px); }
+#lobbyHall:not(.hall-inspecting):not(.hall-playing) .hall-layout { grid-template-columns: minmax(0, 1fr); }
+#lobbyHall:not(.hall-inspecting):not(.hall-playing) .hall-side { display: none; }
 .hall-stage {
   position: relative;
   height: clamp(280px, 62vh, 520px);
@@ -93,8 +95,7 @@ body.hall-playing #gameView { display: none !important; }
   pointer-events: none;
 }
 .hall-side { padding: 12px; min-width: 0; max-height: clamp(280px, 62vh, 520px); overflow: auto; }
-.hall-tabs, .hall-controls { display: flex; flex-wrap: wrap; gap: 6px; }
-.hall-tabs { margin-bottom: 12px; }
+.hall-detail-close { margin-bottom: 6px; }
 .hall-control {
   background: #fff;
   color: #244044;
@@ -132,13 +133,14 @@ body.hall-playing #gameView { display: none !important; }
   height: 13px;
   font-size: 8px;
 }
-.hall-match, .hall-hand-controls { display: none; }
+.hall-match, .hall-hand-controls, .hall-match-heading { display: none; }
 .hall-playing .hall-match, .hall-playing .hall-hand-controls { display: block; }
-.hall-playing .hall-tabs, .hall-playing .hall-detail, .hall-playing .hall-help,
+.hall-playing .hall-match-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 4px; font-size: 14px; }
+.hall-playing .hall-detail-close, .hall-playing .hall-detail, .hall-playing .hall-help,
 #lobbyHall .hall-match-seats #btnSpectator { display: none; }
 .hall-playing .hall-stage { height: clamp(260px, 57vh, 490px); }
 .hall-playing .hall-stage canvas.is-looking { cursor: grabbing; }
-.hall-match .hall-match-score { font-variant-numeric: tabular-nums; font-weight: 700; }
+.hall-match-score { font-variant-numeric: tabular-nums; font-weight: 700; }
 .hall-match .hall-view-help { margin-top: 12px; }
 .hall-reset-view { margin-right: 5px; }
 .hall-chat-form { margin-top: 14px; }

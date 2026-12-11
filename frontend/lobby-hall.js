@@ -3,7 +3,7 @@ const WALLS = [
 ];
 const SEATS = ["A", "B", "C", "D"];
 
-export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, peopleFragment, refreshBoards, renderKifu, kifuSnapshot, sendChat, ads }) {
+export function createLobbyHall(dialog, { translate: t, enter, leave, openContact, refreshBoards, renderKifu, kifuSnapshot, sendChat, ads }) {
   // The lobby is hidden by enterRoom while the dialog stays open.
   document.body.append(dialog);
   const stage = dialog.querySelector(".hall-stage");
@@ -11,7 +11,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   const reticle = dialog.querySelector(".hall-reticle");
   const interaction = dialog.querySelector(".hall-interaction");
   const detail = dialog.querySelector(".hall-detail");
-  const tabs = dialog.querySelector(".hall-tabs");
+  const detailClose = dialog.querySelector(".hall-detail-close");
   const status = dialog.querySelector(".hall-status");
   const close = dialog.querySelector(".hall-close");
   const eyeHeight = dialog.querySelector(".hall-eye-height input");
@@ -25,7 +25,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   const chatInput = chatForm.elements.message;
   const chatSend = chatForm.querySelector('button[type="submit"]');
   const chatStatus = chatForm.querySelector(".hall-chat-status");
-  let data = { rooms: [], people: [], peopleRows: [], boards: [], eventActive: false, localName: "" };
+  let data = { rooms: [], peopleRows: [], boards: [], eventActive: false, localName: "" };
   let selected = { kind: "rooms" };
   let renderer = null;
   let trigger = null;
@@ -79,10 +79,8 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     const focusKey = document.activeElement?.dataset.hallFocus;
     const activeRoom = data.rooms.find(room => room.id === selected.id);
     if (selected.kind === "table" && !activeRoom) selected = { kind: "rooms" };
-    tabs.replaceChildren(...[["rooms", "対局ルーム"], ...WALLS].map(([kind, label]) =>
-      panelButton(t(label), "tab-" + kind, () => activate({ kind }),
-        selected.kind === kind || (kind === "rooms" && selected.kind === "table")),
-    ));
+    dialog.classList.toggle("hall-inspecting", selected.kind !== "rooms" || stage.hidden);
+    detailClose.hidden = stage.hidden && selected.kind === "rooms";
     if (selected.kind === "table") {
       const room = activeRoom;
       const started = room.started;
@@ -99,10 +97,6 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       const observe = button(t("観戦する"), () => join(room.id), "hall-control primary");
       observe.dataset.hallFocus = "watch";
       detail.replaceChildren(title, el("p", t(started ? "対局中" : "開始待ち")), seats, observe);
-    } else if (selected.kind === "players") {
-      const players = el("div", "", "hall-people");
-      players.append(peopleFragment(data.people));
-      detail.replaceChildren(el("h3", t("プレイヤーリスト")), players);
     } else if (selected.kind === "bulletin") {
       const list = el("div", "", "hall-room-list");
       for (const item of posts) {
@@ -262,7 +256,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
       return { hint: t("Eで開く"), run: () => {
         renderer?.unlock();
         activate(target);
-        tabs.querySelector('[aria-pressed="true"]')?.focus();
+        detailClose.focus();
       } };
     }
     if (target.kind === "ad") {
@@ -282,7 +276,11 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     if (!room) return null;
     const title = t(room.name);
     if (target.kind === "table") {
-      return { hint: `${t("Eで観戦")} · ${title}`, run: () => join(room.id) };
+      return { hint: `${t("Eで開く")} · ${title}`, run: () => {
+        renderer?.unlock();
+        activate(target);
+        detailClose.focus();
+      } };
     }
     if (room.seats[target.seat] === "empty") {
       return { hint: `${t("Eで着席")} · ${title} ${target.seat}`, run: () => join(room.id, target.seat) };
@@ -315,6 +313,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   }
 
   function translateControls() {
+    detailClose.textContent = t("閉じる");
     stage.querySelector("canvas").setAttribute("aria-label", t("3D会場を歩く"));
     lockButton.textContent = t("会場をクリックして操作を開始");
     leaveButton.textContent = t("会場を歩く");
@@ -364,6 +363,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     if (!playingRoom) return;
     playingRoom = "";
     match = null;
+    selected = {kind: "rooms"};
     chatInput.value = "";
     chatStatus.textContent = "";
     dialog.classList.remove("hall-playing");
@@ -416,6 +416,10 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
   close.addEventListener("click", () => void leavePlay(true));
   leaveButton.addEventListener("click", () => void leavePlay());
   resetViewButton.addEventListener("click", () => renderer?.resetSeatedView());
+  detailClose.addEventListener("click", () => {
+    activate({kind: "rooms"});
+    if (!stage.hidden) lockButton.focus();
+  });
   chatForm.addEventListener("submit", async event => {
     event.preventDefault();
     const message = chatInput.value.trim();
@@ -499,6 +503,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
         renderer = null;
         stage.hidden = true;
         status.textContent = t("3Dを表示できません。対局ルームは下の一覧から開けます。");
+        renderPanel();
         console.warn("Could not render the 3D lobby", error);
       }
     },
@@ -525,8 +530,7 @@ export function createLobbyHall(dialog, { translate: t, enter, leave, openContac
     },
     update(next) {
       const roomsChanged = JSON.stringify(next.rooms) !== JSON.stringify(data.rooms);
-      const wallChanged = selected.kind === "players"
-        || (selected.kind === "bulletin" && data.eventActive !== next.eventActive);
+      const wallChanged = selected.kind === "bulletin" && data.eventActive !== next.eventActive;
       const signsChanged = data.eventActive !== next.eventActive || data.localName !== next.localName
         || JSON.stringify(data.peopleRows) !== JSON.stringify(next.peopleRows);
       const boardsChanged = JSON.stringify(data.boards) !== JSON.stringify(next.boards);
