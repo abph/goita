@@ -34,7 +34,8 @@ def test_3d_board_is_available_in_private_and_debug_rooms() -> None:
     assert '? (personalSettings.boardViewMode === "meeting-room" ? "2d" : personalSettings.boardViewMode)' in html
     assert ': "meeting-room";' in html
     assert 'supportsAlternateBoardViews(targetGid) && targetGid !== MEETING_ROOM_GID ? "block" : "none"' in html
-    assert 'const boardViewsEnabled = supportsAlternateBoardViews(gid) && !document.body.classList.contains("tutorial-animals");' in html
+    assert 'const boardViewsEnabled = !lobbyHallPlayRoom && supportsAlternateBoardViews(gid) && !document.body.classList.contains("tutorial-animals");' in html
+    assert 'if (globalThis.goitaBroadcast?.active) return "2d";' in html
     assert 'id="boardViewMeetingRoomButton"' in html
     assert 'id="lobbyBoardViewMeetingRoomButton"' in html
     assert html.count(">どこかの集会室</button>") == 2

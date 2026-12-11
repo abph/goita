@@ -431,6 +431,9 @@ class ConnectionManager:
         self.hall = HallPresence()
         self.active_connections: Dict[str, List[WebSocket]] = {}
         self.client_connections: Dict[Tuple[str, str], Set[WebSocket]] = {}
+        # The browser's client_id can be shared by tabs. Only the authenticated
+        # socket may receive the private board, never all sockets of that client.
+        self.broadcast_viewers: Dict[WebSocket, Tuple[str, str, bytes]] = {}
         self.client_names: Dict[Tuple[str, str], str] = {}
         self.client_tags: Dict[Tuple[str, str], str] = {}
         self.client_icons: Dict[Tuple[str, str], str] = {}
@@ -490,6 +493,7 @@ class ConnectionManager:
         return name
 
     def disconnect(self, websocket: WebSocket, game_id: str, client_id: str = "") -> bool:
+        self.broadcast_viewers.pop(websocket, None)
         self.hall.leave(websocket)
         if game_id in self.active_connections:
             if websocket in self.active_connections[game_id]:
@@ -579,10 +583,41 @@ class ConnectionManager:
         task = asyncio.create_task(_release_disconnected_client_after_grace(game_id, client_id))
         self.disconnect_tasks[(game_id, client_id)] = task
 
+    def is_broadcasting(self, game_id: str, client_id: str) -> bool:
+        return any(room == game_id and owner == client_id
+                   for room, owner, _ in self.broadcast_viewers.values())
+
+    def broadcast_frame(self, connection: WebSocket, game_id: str) -> Dict[str, Any]:
+        room, client_id, credential = self.broadcast_viewers[connection]
+        game = GAMES.get(game_id)
+        if (not game or room != game_id or game_id not in PRIVATE_ROOM_NAMES
+                or _client_owned_human_seats(game, client_id)
+                or credential != _broadcast_credential(game)):
+            self.broadcast_viewers.pop(connection, None)
+            return {"type": "broadcast_end"}
+        return {"type": "broadcast_frame", "state": _broadcast_board_snapshot(game)}
+
+    async def start_broadcast(self, connection: WebSocket, game_id: str, client_id: str, password: str):
+        self.broadcast_viewers.pop(connection, None)
+        game = GAMES.get(game_id)
+        if (not game or game_id not in PRIVATE_ROOM_NAMES or not client_id
+                or not password or _client_owned_human_seats(game, client_id)
+                or connection not in self.client_connections.get((game_id, client_id), ())):
+            return {"type": "broadcast_end"}
+        credential = _broadcast_credential(game)
+        valid = await asyncio.to_thread(_room_admin_password_matches, game, password)
+        if (not valid or connection not in self.client_connections.get((game_id, client_id), ())):
+            return {"type": "broadcast_end"}
+        self.broadcast_viewers[connection] = (game_id, client_id, credential)
+        return self.broadcast_frame(connection, game_id)
+
     async def _broadcast_payload(self, channel: str, payload: Dict[str, Any]) -> None:
         for connection in list(self.active_connections.get(channel, [])):
             try:
-                await connection.send_json(payload)
+                if payload.get("type") == "update" and connection in self.broadcast_viewers:
+                    await connection.send_json(self.broadcast_frame(connection, channel))
+                else:
+                    await connection.send_json(payload)
             except Exception:
                 pass
 
@@ -2013,6 +2048,15 @@ async def websocket_endpoint(
             await manager.broadcast_update("lobby")
         while True:
             message = await websocket.receive_text()
+            if message.startswith("broadcast:start:"):
+                reply = await manager.start_broadcast(
+                    websocket, game_id, client_id, message.removeprefix("broadcast:start:")
+                )
+                await websocket.send_json(reply)
+                continue
+            if message == "broadcast:stop":
+                manager.broadcast_viewers.pop(websocket, None)
+                continue
             if message.startswith("hall:"):
                 if message == "hall:leave":
                     manager.hall.leave(websocket)
@@ -3874,6 +3918,29 @@ def _complete_tutorial_if_script_finished(game: Dict[str, Any]) -> None:
     game["last_round_score"] = 0
 
 
+def _broadcast_board_snapshot(game: Dict[str, Any]) -> Dict[str, Any]:
+    """Only sent to the authenticated spectator. Never change the room's reveal flags."""
+    state = game["state"]
+    started = bool(game.get("is_started"))
+    return {
+        "is_started": started,
+        "finished": started and state.finished,
+        "dealer": game["dealer"],
+        "turn": state.turn if started else None,
+        "attacker": state.attacker if started else None,
+        "round_count": game.get("round_count", 1),
+        "total_team_score": game.get("total_team_score", {}),
+        "practice_replay_active": bool(game.get("practice_replay_active")),
+        "player_names": game.get("player_names", {}),
+        "ai_seats": sorted(_ai_seat_set(game)),
+        "human_seats": sorted(_human_seat_set(game)),
+        "hands": {seat: list(state.hands[seat]) if started else [] for seat in ALL_SEATS},
+        "board_public": game["board"] if started else _new_board_snapshot(),
+        "board_attack_numbers": board_attack_numbers(game.get("kifu_moves", []) if started else []),
+        "log": _visible_game_log(game.get("log", [])[-200:], round_finished=False, is_debug_room=False),
+    }
+
+
 def _state_public_view(
     state: GoitaState,
     *,
@@ -4795,14 +4862,20 @@ def _save_persisted_room_management_settings() -> bool:
     return save_room_settings(ROOM_SETTINGS_PATH, rooms)
 
 
+def _broadcast_credential(game: Dict[str, Any]) -> bytes:
+    # A password change revokes the feed even when the game object was replaced.
+    value = game.get("admin_password_hash") or game.get("admin_password") or ""
+    return hashlib.sha256(value.encode()).digest()
+
+
 def _room_admin_password_matches(game: Dict[str, Any], password: str) -> bool:
     stored_hash = game.get("admin_password_hash")
     if is_admin_password_hash(stored_hash):
         return verify_admin_password(password, stored_hash)
     initial_password = game.get("admin_password")
     return isinstance(initial_password, str) and hmac.compare_digest(
-        initial_password,
-        password,
+        initial_password.encode(),
+        password.encode(),
     )
 
 
@@ -9920,6 +9993,7 @@ async def start_guided_practice(req: GuidedPracticeRequest):
             room_id
             for room_id in (PRIVATE_A_GID, "room-silver-02")
             if not _human_seat_set(GAMES[room_id])
+            and not manager.is_broadcasting(room_id, req.client_id)
         ),
         None,
     )
@@ -11131,6 +11205,8 @@ async def claim_seat(game_id: str, seat: str, client_id: str = "", empty_only: b
     if not client_id:
         raise HTTPException(status_code=400, detail="client_id is required")
     game = GAMES[game_id]
+    if manager.is_broadcasting(game_id, client_id):
+        raise HTTPException(status_code=409, detail="配信モードを終了してから着席してください。")
     if empty_only and seat in _ai_seat_set(game):
         raise HTTPException(status_code=409, detail=f"{seat}席は使用中です。")
     if _is_gathering_channel(game_id) and GATHERING_EVENT_SETTINGS["enabled"]:

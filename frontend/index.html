@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=20261211byline" />
   <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211wall" />
+  <link rel="stylesheet" href="/static/broadcast.css?v=20261211" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -6054,6 +6055,16 @@
   </aside>
 </div>
 
+<dialog id="broadcastView" aria-label="配信モード">
+  <div class="broadcast-table" data-i18n-ignore tabindex="-1" autofocus>
+    <div class="broadcast-hand" data-seat="A"></div>
+    <div class="broadcast-hand" data-seat="B"></div>
+    <div class="broadcast-hand" data-seat="C"></div>
+    <div class="broadcast-hand" data-seat="D"></div>
+  </div>
+  <p id="broadcastInterrupted" role="alert" hidden>配信が中断されました。終了してから、もう一度開始してください。</p>
+  <button id="broadcastExit" type="button" aria-label="配信モードを終了" title="配信モードを終了">×</button>
+</dialog>
 <div id="gameView" style="display: none;">
   <p id="memberAutoKifuNotice" class="member-auto-kifu-notice" role="status" hidden></p>
   <p id="memberAchievementNotice" class="member-auto-kifu-notice" role="status" hidden></p>
@@ -6965,6 +6976,17 @@
       </div>
 
       <div id="roomManagementFields" style="display:none;">
+        <div id="broadcastSettings" class="settings-row" hidden>
+          <strong>配信モード</strong>
+          <p class="small">この画面だけに4人の手駒を表示します。観戦中に開始でき、Escキーまたは右上の×で終了できます。</p>
+          <div class="broadcast-options">
+            <label><input type="checkbox" id="broadcastHidden" checked> 伏せ駒の中身を表示</label>
+            <label><input type="checkbox" id="broadcastNumbers" checked> 手順番号を表示</label>
+            <label><input type="checkbox" id="broadcastStamps"> スタンプを表示</label>
+          </div>
+          <button id="broadcastStart" type="button">配信モードを開始する</button>
+          <div id="broadcastStatus" class="settings-status" role="status"></div>
+        </div>
         <div class="settings-row">
           <label for="setRoomName">ルーム名（最大12文字）</label>
           <input type="text" id="setRoomName" maxlength="12">
@@ -7654,8 +7676,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261211wall"></script>
-<script src="/static/i18n.js?v=20261211wall"></script>
+<script src="/static/i18n-en.js?v=20261211stream"></script>
+<script src="/static/i18n.js?v=20261211stream"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -9533,6 +9555,7 @@ function supportsAlternateBoardViews(roomId) {
 }
 
 function effectiveBoardViewMode(roomId = gid) {
+    if (globalThis.goitaBroadcast?.active) return "2d";
     if (roomId === MEETING_ROOM_GID) {
         return latestGatheringEvent?.enabled
             ? (personalSettings.boardViewMode === "meeting-room" ? "2d" : personalSettings.boardViewMode)
@@ -10551,6 +10574,7 @@ document.addEventListener("pointerdown", unlockAudio, { once: true });
 document.addEventListener("keydown", unlockAudio, { once: true });
 
 function connectWS(targetGid) {
+    if (targetGid !== currentWsGid) window.goitaBroadcast?.leave();
     cancelAutomaticPass(true);
     stopSocketHeartbeat();
     if (socket) {
@@ -10584,6 +10608,11 @@ function connectWS(targetGid) {
     socket.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
+            if (event.target !== socket) return;
+            if (data.type === "broadcast_frame" || data.type === "broadcast_end") {
+                window.goitaBroadcast?.receive(data, targetGid);
+                return;
+            }
             if (data.type === "guest_number") {
                 if (event.target !== socket || personalSettings.playerName.trim() || !/^[0-9]{3}$/.test(data.number)) return;
                 rememberGuestNumber(data.number);
@@ -10624,6 +10653,8 @@ function connectWS(targetGid) {
     };
 
     socket.onclose = (event) => {
+        if (event.target !== socket) return;
+        window.goitaBroadcast?.interrupt();
         lobbyHall?.showWalkers([]);
         cancelAutomaticPass(true);
         stopSocketHeartbeat();
@@ -11003,6 +11034,7 @@ async function autoEnterDirectPrivateRoomFromUrl(request) {
 }
 
 async function returnToLobby() {
+    window.goitaBroadcast?.leave();
     window.goitaMembers?.syncKifuGuide?.(null);
     hideRoundStartBanner(true);
     window.goitaSoloDiscord?.reset?.();
@@ -12893,6 +12925,7 @@ function showSettingsTab(tabName) {
         ? "match"
         : (isManagement ? "management" : "personal");
     if (isManagement) {
+        window.goitaBroadcast?.syncSettings();
         if (currentAdminPass) {
             document.getElementById("adminAuthArea").style.display = "none";
             const fields = document.getElementById("roomManagementFields");
@@ -13215,6 +13248,7 @@ function openSettingsModal(targetGid, event, initialTab = "personal") {
 }
 
 function closeSettings() {
+    window.goitaBroadcast?.cancelPending();
     window.goitaMembers?.clearSecrets();
     stopResearchKifuReplay({restoreFinal: false, clearStatus: true});
     document.getElementById("settingsModal").style.display = "none";
@@ -13353,6 +13387,7 @@ async function unlockRoomManagement(passwordOverride = "", fromRememberedSession
         const fields = document.getElementById("roomManagementFields");
         fields.style.display = "block";
         fields.dataset.loadedFor = settingTargetGid;
+        window.goitaBroadcast?.syncSettings();
         renderAdminSeatManagement(data.managed_human_seats || []);
     } catch (e) {
         status.textContent = "通信エラーが発生しました。";
@@ -18011,7 +18046,9 @@ function buildRevealedBoardHandMap(state, physToSeat, pendingReceive){
 }
 
 function boardMoveNumber(state, seat, index) {
-  if(personalSettings.showBoardMoveNumbers !== true) return null;
+  const enabled = globalThis.goitaBroadcast?.active
+    ? goitaBroadcast.showNumbers : personalSettings.showBoardMoveNumbers === true;
+  if(!enabled) return null;
   const number = state.board_attack_numbers?.[seat]?.[index];
   return Number.isInteger(number) && number > 0 && number <= 16 ? number : null;
 }
@@ -18953,6 +18990,7 @@ function cWinsInLogEntry(state, entry){
 }
 
 function renderBoard(state){
+  if(globalThis.goitaBroadcast?.active && state !== goitaBroadcast.frame) return;
   state = immediateActionView(state);
   syncLobbyHallMatch(state);
   const board=document.getElementById("board");
@@ -19083,7 +19121,9 @@ function renderBoard(state){
           slot.idx === pendingReceive.idx
         );
         const isHiddenReceive = kindKey === "receive" && !!state.board_public?.[slot.p]?.receive_hidden?.[slot.idx];
-        const isRevealedHidden = isSeatHandRevealed(state, slot.p) && !isPendingReceive && isHiddenReceive;
+        const isRevealedHidden = !isPendingReceive && isHiddenReceive && (
+          globalThis.goitaBroadcast?.active ? goitaBroadcast.showHidden : isSeatHandRevealed(state, slot.p)
+        );
         const isOwnHidden = (
           !isPendingReceive &&
           isHiddenReceive &&
@@ -19439,6 +19479,7 @@ function showCenterBoardStamp(seat, definition) {
 }
 
 function syncLiveBoardStamps(events) {
+  if(globalThis.goitaBroadcast?.active && !goitaBroadcast.showStamps) return;
   if(!Array.isArray(events)) return;
   for(const event of events){
     if(!Number.isSafeInteger(event?.id) || !SEAT_ORDER.includes(event.seat)) continue;
@@ -19849,6 +19890,7 @@ async function refresh(){
 }
 
 async function refreshFromState(confirmedState = null){
+  if(globalThis.goitaBroadcast?.active) return;
   if(actionIsPending()) return;
   if(isProcessingCpu) return;
 
@@ -20530,6 +20572,7 @@ window.addEventListener("load", async ()=>{
   showLobbyWelcomeToast();
 });
 </script>
+<script src="/static/broadcast.js?v=20261211"></script>
 <script src="/static/public-kifu.js?v=20261211byline"></script>
 <script src="/static/vrcSoloCoop.js?v=20261021mixed"></script>
 </body>

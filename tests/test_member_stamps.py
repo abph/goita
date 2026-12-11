@@ -59,6 +59,17 @@ def login_operator(client, store):
     client.cookies.set(MEMBER_COOKIE, token)
 
 
+def assert_table_stamp_and_hall_text(broadcasts, event):
+    # Only the source table gets a stamp. The 3D hall receives the text label.
+    table, *hall = broadcasts
+    assert table == ("main", {"type": "board_stamp", "board_stamp": event})
+    channels = {*app_module.HALL_CHAT_TABLES, "lobby"}
+    assert len(hall) == len(channels)
+    assert {channel for channel, _ in hall} == channels
+    assert all(payload == {"type": "hall_chat", "room_id": "main", "seat": "C", "message": "ナイス！"}
+               for _, payload in hall)
+
+
 def test_chat_stamp_keeps_its_chat_entry_and_only_animates_at_its_table(stamp_env, monkeypatch):
     client, _ = stamp_env
     game = app_module.GAMES["main"]
@@ -80,13 +91,14 @@ def test_chat_stamp_keeps_its_chat_entry_and_only_animates_at_its_table(stamp_en
     event, = data["board_stamps"]
     assert event == {"seat": "C", "stamp_id": "nice", "id": data["chat_messages"][-1]["ts"]}
     assert game["chat_messages"][-1]["stamp_id"] == "nice"
-    assert broadcasts == [("main", {"type": "board_stamp", "board_stamp": event})]
+    assert_table_stamp_and_hall_text(broadcasts, event)
     assert app_module._live_board_stamps(game) == [event]
     assert not app_module._live_board_stamps(app_module.GAMES[app_module.PRIVATE_A_GID])
 
+    broadcasts.clear()
     response = client.post(url, json={**stamp, "message": "@everyone"}).json()
     assert response["board_stamps"][0]["stamp_id"] == "nice"
-    assert len(broadcasts) == 2 and all(channel == "main" for channel, _ in broadcasts)
+    assert_table_stamp_and_hall_text(broadcasts, response["board_stamps"][0])
     assert app_module.EVERYONE_CHAT_MESSAGES[-1]["stamp_id"] == "nice"
     assert not app_module._live_board_stamps(app_module.GAMES[app_module.PRIVATE_A_GID])
 
@@ -147,7 +159,7 @@ def test_center_stamp_requires_an_active_paid_plan_and_a_human_seat(stamp_env, m
     event, = response.json()["board_stamps"]
     assert event == {"seat": "C", "stamp_id": "nice", "id": game["chat_messages"][0]["ts"], "centered": True}
     assert len(game["chat_messages"]) == 1
-    assert broadcasts == [("main", {"type": "board_stamp", "board_stamp": event})]
+    assert_table_stamp_and_hall_text(broadcasts, event)
 
     second, = client.post(url, json={**stamp, "stamp_id": "thanks"}).json()["board_stamps"]
     assert app_module._live_board_stamps(game) == [second]
