@@ -18,7 +18,7 @@ async function enterScoreAttackRoom() {
     const response = await fetch(`${API}/api/score-attack/enter`, {
       method: 'POST', credentials: 'same-origin',
       headers: {'Content-Type':'application/json','X-Goita-Member':'1'},
-      body: JSON.stringify({client_id:clientId, name:personalSettings.playerName || ''}),
+      body: JSON.stringify({client_id:clientId, name:playerDisplayName()}),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || 'ルームを準備できませんでした。');

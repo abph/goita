@@ -68,6 +68,7 @@ class RegisterInput(MemberInput):
     member_id: str = Field(min_length=5, max_length=32)
     password: str = Field(min_length=8, max_length=128)
     confirm_password: str = Field(min_length=8, max_length=128)
+    auto_save_kifu: StrictBool = False
 
 
 class PasswordInput(MemberInput):
@@ -160,7 +161,9 @@ def create_member_router(store: MemberStore, require_admin, *, persistent=False,
             raise MemberError(400, "確認用パスワードが一致しません。")
         forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
         source_key = forwarded or (request.client.host if request.client else "unknown")
-        member, value, seconds = store.register(data.member_id, data.password, source_key)
+        member, value, seconds = store.register(
+            data.member_id, data.password, source_key, auto_save_kifu=data.auto_save_kifu
+        )
         # A new account is active immediately as a free member.
         store.logout(token(request))
         set_session(request, response, value, seconds)

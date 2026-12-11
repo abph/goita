@@ -309,6 +309,7 @@ def test_public_registration_creates_free_account_and_logs_in(client, store):
     member = response.json()["member"]
     assert member["member_id"] == "new-player"
     assert member["registration_source"] == "self"
+    assert member["auto_save_kifu"] is False  # Older forms have no checkbox.
     assert member["paid_enabled"] is False
     assert member["paid_active"] is False
     assert member["kifu_count"] == 0
@@ -327,6 +328,18 @@ def test_public_registration_creates_free_account_and_logs_in(client, store):
         "confirm_password": PASSWORD + "x",
     })
     assert mismatch.status_code == 400
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_registration_saves_the_chosen_kifu_setting(client, enabled):
+    credentials = {"member_id": "save-choice", "password": PASSWORD}
+    data = {**credentials, "confirm_password": PASSWORD, "auto_save_kifu": enabled}
+    url = "/api/member/register"
+    assert client.post(url, json={**data, "auto_save_kifu": "on"}).status_code == 422
+    assert client.post(url, json=data).json()["member"]["auto_save_kifu"] is enabled
+    assert client.post(url, json={**data, "auto_save_kifu": not enabled}).status_code == 409
+    assert client.post("/api/member/logout", json={}).status_code == 200
+    assert client.post("/api/member/login", json=credentials).json()["member"]["auto_save_kifu"] is enabled
 
 
 def test_public_registration_requires_five_character_member_id(client, store):

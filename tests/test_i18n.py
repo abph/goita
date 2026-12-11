@@ -19,8 +19,11 @@ def test_language_switcher_and_translation_runtime_are_loaded() -> None:
     assert "setSiteLanguage('en')" in html
     assert "openSiteInfo('support')" in html
     assert '"https://vrcgoita.com/support/"' in html
-    assert '<script src="/static/i18n-en.js?v=20261206public-kifu-likes"></script>' in html
-    assert '<script src="/static/i18n.js?v=20261206public-kifu-likes"></script>' in html
+    assert '<script src="/static/i18n-en.js?v=20261211kifu"></script>' in html
+    assert '<script src="/static/i18n.js?v=20261211kifu"></script>' in html
+    for source in ("参加した局の棋譜をサーバーに自動保存する", "初めての棋譜を保存しました！", "棋譜ライブラリを見る"):
+        assert f'"{source}"' in i18n_en
+        assert f'"{source}"' in i18n
     assert '"棋譜をみんなに見せる": "Show Everyone"' in i18n_en
     assert '"棋譜をみんなに見せる": "向大家展示棋谱"' in i18n
     assert 'const STORAGE_KEY = "goita-ui-language"' in i18n

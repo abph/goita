@@ -657,7 +657,7 @@ class MemberStore:
                 db.execute("""INSERT INTO member_attempts VALUES (?, 1, ?)
                               ON CONFLICT(key) DO UPDATE SET count = count + 1""", (key, now + seconds))
 
-    def register(self, member_id, password, source_key=""):
+    def register(self, member_id, password, source_key="", *, auto_save_kifu=False):
         member_id = normalize_member_id(member_id)
         if len(member_id) < 5:
             raise MemberError(400, "会員IDは5文字以上で入力してください。")
@@ -675,6 +675,8 @@ class MemberStore:
                            (member_id, encoded, now, now, now))
             except sqlite3.IntegrityError:
                 raise MemberError(409, "この会員IDは登録済みです。") from None
+            if auto_save_kifu:
+                db.execute("INSERT INTO member_kifu_settings (member_id, auto_save) VALUES (?, 1)", (member_id,))
             row = db.execute("SELECT * FROM members WHERE member_id = ?", (member_id,)).fetchone()
             token, seconds = self._issue_session(db, row)
         return self.with_usage(self._public(row)), token, seconds

@@ -303,9 +303,12 @@ class MemberKifuStore:
                 "K-" + secrets.token_hex(16), owner, now.isoformat(timespec="seconds"),
                 "", "", json.dumps(tags, ensure_ascii=False), json.dumps(saved, ensure_ascii=False),
             ))
+            first_auto_save = db.execute(
+                "SELECT 1 FROM member_kifu_auto_saves WHERE member_id = ? LIMIT 1", (owner,)
+            ).fetchone() is None
             db.execute("INSERT INTO member_kifu_auto_saves VALUES (?, ?)", (owner, round_id))
             self.members._record_achievements(db, owner, ("save_kifu", "auto_save_kifu"))
-            return {"status": "saved", "member_id": owner}
+            return {"status": "saved", "member_id": owner, "first_auto_save": first_auto_save}
 
     def access(self, token, record_id, *, action="get", title="", memo="", tags=None, my_seat=None):
         with self.members._db(write=action != "get") as db:

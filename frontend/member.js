@@ -75,11 +75,17 @@
         </form>
         <details class="member-register-details">
           <summary>${label("無料会員に登録")}</summary>
-          <p class="member-help">${label("無料会員は棋譜を20局まで自分専用のライブラリに保存できます。自動保存の設定があります。")}</p>
+          <p class="member-help">${label("無料会員は最初に20局分の棋譜を自分専用のライブラリに保存できます。")}</p>
           <form data-action="register">
             <label>${label("会員ID")}<input name="member_id" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required></label>
             <label>${label("パスワード")}<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
             <label>${label("パスワード（確認）")}<input name="confirm_password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+            <label class="member-auto-kifu member-register-auto">
+              <input type="checkbox" name="auto_save_kifu" checked>
+              <span>${label("参加した局の棋譜をサーバーに自動保存する")}
+                <small>${label("不要な場合はチェックを外してください。マイページで棋譜の閲覧・分析や自動保存の設定変更ができます。")}</small>
+              </span>
+            </label>
             <div class="member-actions"><button class="member-primary" type="submit">${label("登録して始める")}</button></div>
           </form>
         </details>`;
@@ -161,6 +167,8 @@
     resetMemberKifuLibrary();
     const notice = document.getElementById("memberAutoKifuNotice");
     if (notice) { notice.hidden = true; notice.textContent = ""; }
+    const firstNotice = document.getElementById("memberFirstKifuNotice");
+    if (firstNotice) firstNotice.hidden = true;
   }
 
   function showLibrary(root, load = true) {
@@ -316,6 +324,7 @@
     let body = values;
     if (form) {
       body = Object.fromEntries(new FormData(form));
+      if (action === "register") body.auto_save_kifu = form.elements.auto_save_kifu.checked;
       if (action === "password") {
         if (body.new_password !== body.confirm_password) {
           status(t("確認用パスワードが一致しません。"));
@@ -465,6 +474,8 @@
     const notice = document.getElementById("memberAutoKifuNotice");
     notice.hidden = data.status === "saved";
     notice.textContent = data.status === "saved" ? "" : t(messages[data.status]);
+    const firstNotice = document.getElementById("memberFirstKifuNotice");
+    if (firstNotice) firstNotice.hidden = !(data.status === "saved" && data.first_auto_save === true);
   }
   const shouldRecordAnalytics = () => sessionResolved && !member?.is_operator;
   window.goitaMembers = {refresh, clearSecrets, canUseAllStamps, canUseCenterStamp, canUseChampionStamp, canSaveKifu, kifuStatus, automaticKifuResult, shouldRecordAnalytics, isGuest, isMember, requestRegistration, requestLibrary, achievementNotice, recordBrowserAchievement, achievementViewer: () => member?.member_id};

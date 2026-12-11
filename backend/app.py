@@ -438,6 +438,22 @@ class ConnectionManager:
         self.client_last_seen: Dict[Tuple[str, str], float] = {}
         self.heartbeat_tasks: Dict[Tuple[str, str], Any] = {}
 
+    def available_guest_number(self, client_id: str, preferred: str) -> str:
+        """Keep the browser's number unless another connected player uses it."""
+        occupied = {value for (_, owner), value in self.client_names.items() if owner != client_id}
+        if f"ゲスト{preferred}" not in occupied:
+            return preferred
+        # A second tab may still be asking for the number replaced in the first.
+        for (_, owner), value in self.client_names.items():
+            if owner == client_id and re.fullmatch(r"ゲスト[0-9]{3}", value) and value not in occupied:
+                return value[-3:]
+        start = secrets.randbelow(1000)
+        for offset in range(1000):
+            number = f"{(start + offset) % 1000:03d}"
+            if f"ゲスト{number}" not in occupied:
+                return number
+        return preferred
+
     async def connect(
         self,
         websocket: WebSocket,
@@ -446,15 +462,19 @@ class ConnectionManager:
         name: str = "",
         tag: str = "",
         icon: str = "",
+        guest_number: str = "",
     ):
         await websocket.accept()
+        name = _sanitize_player_name(name)
+        if client_id and not name and re.fullmatch(r"[0-9]{3}", guest_number):
+            name = "ゲスト" + self.available_guest_number(client_id, guest_number)
         if game_id not in self.active_connections:
             self.active_connections[game_id] = []
         self.active_connections[game_id].append(websocket)
         if client_id:
             key = (game_id, client_id)
             self.client_connections.setdefault(key, set()).add(websocket)
-            self.client_names[key] = _sanitize_player_name(name)
+            self.client_names[key] = name
             validated_tag = _sanitize_player_tag(tag, _achievement_socket_token(websocket))
             self.client_tags[key] = validated_tag
             game = GAMES.get(game_id)
@@ -467,6 +487,7 @@ class ConnectionManager:
             self.cancel_disconnect_release(game_id, client_id)
         if game_id != "lobby":
             _mark_room_cleanup_active(game_id)
+        return name
 
     def disconnect(self, websocket: WebSocket, game_id: str, client_id: str = "") -> bool:
         self.hall.leave(websocket)
@@ -1980,12 +2001,16 @@ async def websocket_endpoint(
     name: str = "",
     tag: str = "",
     icon: str = "",
+    guest_number: str = "",
 ):
-    await manager.connect(websocket, game_id, client_id, name, tag, icon)
-    await manager.broadcast_update(game_id)
-    if game_id != "lobby":
-        await manager.broadcast_update("lobby")
+    requested_name = _sanitize_player_name(name)
+    name = await manager.connect(websocket, game_id, client_id, name, tag, icon, guest_number)
     try:
+        if not requested_name and name and name != "ゲスト" + guest_number:
+            await websocket.send_json({"type": "guest_number", "number": name[-3:]})
+        await manager.broadcast_update(game_id)
+        if game_id != "lobby":
+            await manager.broadcast_update("lobby")
         while True:
             message = await websocket.receive_text()
             if message.startswith("hall:"):

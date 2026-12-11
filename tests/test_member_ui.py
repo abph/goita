@@ -104,7 +104,10 @@ def test_member_ui_offers_free_registration_and_quota():
     script = (ROOT / "frontend" / "member.js").read_text(encoding="utf-8")
     assert 'data-action="register"' in script
     assert "無料会員に登録" in script
-    assert "棋譜を20局まで自分専用のライブラリに保存できます。自動保存の設定があります。" in script
+    assert "20局分の棋譜を自分専用のライブラリに保存できます。" in script
+    assert 'type="checkbox" name="auto_save_kifu" checked' in script
+    assert "不要な場合はチェックを外してください。" in script
+    assert "body.auto_save_kifu = form.elements.auto_save_kifu.checked" in script
     assert "canSaveKifu" in script
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     assert 'id="researchKifuQuota"' in html

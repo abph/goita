@@ -5697,13 +5697,18 @@
   <link rel="stylesheet" href="/static/dailyMove.css?v=20260731b" />
   <link rel="stylesheet" href="/static/ai-review-report.css?v=20261003a" />
   <script defer src="/static/ai-review-report.js?v=20261003a"></script>
-  <link rel="stylesheet" href="/static/member.css?v=20261126a" />
+  <link rel="stylesheet" href="/static/member.css?v=20261211kifu" />
   <script defer src="/static/member-room.js?v=20260906b"></script>
-  <script defer src="/static/member.js?v=20261202center-stamp"></script>
+  <script defer src="/static/member.js?v=20261211kifu"></script>
   <script defer src="/static/header-menu.js?v=20260904a"></script>
 </head>
 <body>
 
+<div id="memberFirstKifuNotice" class="member-first-kifu" hidden>
+  <div role="status"><strong>初めての棋譜を保存しました！</strong><span>マイページの棋譜ライブラリから対局を振り返れます。</span></div>
+  <button type="button" onclick="this.parentElement.hidden=true; openFeatureGuideLibrary()">棋譜ライブラリを見る</button>
+  <button type="button" class="member-first-kifu-close" aria-label="閉じる" onclick="this.parentElement.hidden=true">×</button>
+</div>
 <div id="lobbyView">
   <div id="lobbyPieceBackground" class="lobby-piece-background" aria-hidden="true"></div>
   <div class="lobby-intro">
@@ -6976,6 +6981,40 @@
 
       <div id="researchKifuLibrary">
         <div id="researchKifuListView">
+          <h4 id="researchKifuListTitle">棋譜一覧</h4>
+          <div id="researchKifuStatus" class="settings-status" aria-live="polite"></div>
+          <div class="research-kifu-filter">
+            <span id="researchKifuQuota" class="member-kifu-quota" aria-live="polite"></span>
+            <select id="researchKifuTagFilter" aria-label="タグで絞り込み" onchange="changeResearchKifuFilter()"></select>
+            <button id="researchKifuSelectButton" class="research-kifu-select-button" type="button" onclick="toggleResearchKifuSelection()">選択</button>
+          </div>
+          <div id="researchKifuSelectionActions" class="research-kifu-selection-actions" hidden>
+            <span id="researchKifuSelectionCount">0局選択中</span>
+            <button id="researchKifuBulkDeleteButton" class="danger" type="button" onclick="deleteSelectedResearchKifus()" disabled>削除する</button>
+          </div>
+          <div class="research-kifu-list-shell">
+            <div class="research-kifu-list-header">
+              <span class="research-kifu-list-header-leading">
+                <span id="researchKifuFavoriteHeader" aria-hidden="true">☆</span>
+                <input id="researchKifuSelectAll" class="research-kifu-select-all" type="checkbox" onchange="toggleAllVisibleResearchKifus(this.checked)" aria-label="表示中の棋譜をすべて選択" hidden disabled>
+              </span>
+              <strong>棋譜の名前</strong>
+              <span id="researchKifuActionHeader" class="research-kifu-list-header-action">操作</span>
+            </div>
+            <div id="researchKifuList" class="research-kifu-list"></div>
+          </div>
+          <button class="research-kifu-import-button" type="button" onclick="window.goitaPublicKifu.openMine()">自分が紹介した棋譜</button>
+          <section class="research-kifu-statistics-section" aria-labelledby="researchKifuStatisticsTitle">
+            <h4 id="researchKifuStatisticsTitle">統計</h4>
+            <button class="research-kifu-import-button" id="researchKifuStatisticsButton" type="button" onclick="createResearchKifuStatistics()">統計を作る</button>
+            <div id="researchKifuStatistics" aria-live="polite" hidden></div>
+          </section>
+          <section class="research-kifu-analysis-section" aria-labelledby="researchKifuAnalysisTitle">
+            <h4 id="researchKifuAnalysisTitle">分析</h4>
+            <p class="research-kifu-analysis-description">保存棋譜から、親・子、最近の成績、手駒やタグごとの傾向を調べます。分析結果は外部サービスへ送信されません。</p>
+            <button class="research-kifu-import-button" id="researchKifuAnalysisButton" type="button" onclick="createResearchKifuAnalysis()">分析する</button>
+            <div id="researchKifuAnalysis" aria-live="polite" hidden></div>
+          </section>
           <details class="member-kifu-save-section" aria-labelledby="memberKifuSaveTitle">
           <summary id="memberKifuSaveTitle">棋譜をサーバーに保存</summary>
           <details id="researchKifuAutoSaveDetails" class="research-kifu-save-details" open>
@@ -7011,40 +7050,8 @@
               <input id="researchKifuImportInput" type="file" accept=".yaml,.yml,.txt,text/yaml,text/plain" hidden onchange="importResearchKifuFile(event)">
             </div>
           </details>
+          <div id="researchKifuSaveStatus" class="settings-status" aria-live="polite"></div>
           </details>
-          <div id="researchKifuStatus" class="settings-status" aria-live="polite"></div>
-          <div class="research-kifu-filter">
-            <span id="researchKifuQuota" class="member-kifu-quota" aria-live="polite"></span>
-            <select id="researchKifuTagFilter" aria-label="タグで絞り込み" onchange="changeResearchKifuFilter()"></select>
-            <button id="researchKifuSelectButton" class="research-kifu-select-button" type="button" onclick="toggleResearchKifuSelection()">選択</button>
-          </div>
-          <div id="researchKifuSelectionActions" class="research-kifu-selection-actions" hidden>
-            <span id="researchKifuSelectionCount">0局選択中</span>
-            <button id="researchKifuBulkDeleteButton" class="danger" type="button" onclick="deleteSelectedResearchKifus()" disabled>削除する</button>
-          </div>
-          <div class="research-kifu-list-shell">
-            <div class="research-kifu-list-header">
-              <span class="research-kifu-list-header-leading">
-                <span id="researchKifuFavoriteHeader" aria-hidden="true">☆</span>
-                <input id="researchKifuSelectAll" class="research-kifu-select-all" type="checkbox" onchange="toggleAllVisibleResearchKifus(this.checked)" aria-label="表示中の棋譜をすべて選択" hidden disabled>
-              </span>
-              <strong>棋譜一覧</strong>
-              <span id="researchKifuActionHeader" class="research-kifu-list-header-action">操作</span>
-            </div>
-            <div id="researchKifuList" class="research-kifu-list"></div>
-          </div>
-          <button class="research-kifu-import-button" type="button" onclick="window.goitaPublicKifu.openMine()">自分が紹介した棋譜</button>
-          <section class="research-kifu-statistics-section" aria-labelledby="researchKifuStatisticsTitle">
-            <h4 id="researchKifuStatisticsTitle">統計</h4>
-            <button class="research-kifu-import-button" id="researchKifuStatisticsButton" type="button" onclick="createResearchKifuStatistics()">統計を作る</button>
-            <div id="researchKifuStatistics" aria-live="polite" hidden></div>
-          </section>
-          <section class="research-kifu-analysis-section" aria-labelledby="researchKifuAnalysisTitle">
-            <h4 id="researchKifuAnalysisTitle">分析</h4>
-            <p class="research-kifu-analysis-description">保存棋譜から、親・子、最近の成績、手駒やタグごとの傾向を調べます。分析結果は外部サービスへ送信されません。</p>
-            <button class="research-kifu-import-button" id="researchKifuAnalysisButton" type="button" onclick="createResearchKifuAnalysis()">分析する</button>
-            <div id="researchKifuAnalysis" aria-live="polite" hidden></div>
-          </section>
         </div>
         <div id="researchKifuDetailView" class="research-kifu-detail" style="display:none;">
           <div class="research-kifu-detail-title-line">
@@ -7614,12 +7621,12 @@
     .gathering-lobby-compact button { padding:2px 4px; font-size:8px; }
   }
 </style>
-<script src="/static/score-rankings.js?v=20261101a"></script>
-<script src="/static/score-rooms.js?v=20260911a"></script>
+<script src="/static/score-rankings.js?v=20261211guest"></script>
+<script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
-<script src="/static/trace-results.js?v=20261126a"></script>
-<script src="/static/i18n-en.js?v=20261210showcase"></script>
-<script src="/static/i18n.js?v=20261210showcase"></script>
+<script src="/static/trace-results.js?v=20261211guest"></script>
+<script src="/static/i18n-en.js?v=20261211kifu"></script>
+<script src="/static/i18n.js?v=20261211kifu"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -9567,6 +9574,35 @@ function loadPersonalSettings() {
     }
 }
 let personalSettings = loadPersonalSettings();
+
+// A guest label is separate from the editable name and from the private client ID.
+const GUEST_NUMBER_KEY = "goita_guest_number";
+let guestNumber = "";
+function rememberGuestNumber(number) {
+    guestNumber = number;
+    try { localStorage.setItem(GUEST_NUMBER_KEY, number); }
+    catch { try { sessionStorage.setItem(GUEST_NUMBER_KEY, number); } catch {} }
+}
+function getGuestNumber() {
+    if (guestNumber) return guestNumber;
+    let saved = "";
+    try { saved = localStorage.getItem(GUEST_NUMBER_KEY); } catch {}
+    if (!saved) {
+        try { saved = sessionStorage.getItem(GUEST_NUMBER_KEY); } catch {}
+    }
+    if (/^[0-9]{3}$/.test(saved)) guestNumber = saved;
+    else rememberGuestNumber(String(Math.floor(Math.random() * 1000)).padStart(3, "0"));
+    return guestNumber;
+}
+function playerDisplayName() {
+    return sanitizeName(personalSettings.playerName).trim() || "ゲスト" + getGuestNumber();
+}
+function isNumberedGuestName(name) {
+    return /^ゲスト[0-9]{3}$/.test(name);
+}
+function localizedPlayerName(name) {
+    return isNumberedGuestName(name) ? uiText("ゲスト") + name.slice(-3) : name;
+}
 let featureGuideRoomTag = null;
 
 function activePlayerTag(roomId = gid) {
@@ -9703,9 +9739,8 @@ function syncLobbyPersonalSettingsControls() {
 function renderLobbyWelcomeName() {
     const message = document.getElementById("lobbyWelcomeMessage");
     if (!message) return;
-    const playerName = sanitizeName(personalSettings.playerName || "");
     const language = currentUiLanguage();
-    const displayName = playerName || ({ja: "ゲスト", zh: "访客", en: "Guest"}[language] || "ゲスト");
+    const displayName = localizedPlayerName(playerDisplayName());
     const welcomeText = language === "zh"
         ? `欢迎，${displayName}`
         : language === "en"
@@ -9742,7 +9777,7 @@ function renderLobbyNextRecommendation() {
     let action = "";
     let message = "";
     let buttonLabel = "";
-    const playerName = sanitizeName(personalSettings.playerName || "");
+    const playerName = sanitizeName(personalSettings.playerName).trim();
     if (!playerName) {
         action = "name";
         message = "対局で使う名前を決めましょう";
@@ -10143,6 +10178,8 @@ function syncRoundStartBanner(state){
         hideRoundStartBanner();
     }
     if(!starting || special || document.body.classList.contains("shared-kifu-board-active")) return;
+    const firstKifuNotice = document.getElementById("memberFirstKifuNotice");
+    if (firstKifuNotice) firstKifuNotice.hidden = true;
     const banner = document.getElementById("roundStartBanner");
     if(!banner) return;
     clearCenterBoardStamp();
@@ -10497,7 +10534,8 @@ function connectWS(targetGid) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host || "localhost:8000"; 
     const wsParams = new URLSearchParams({client_id: clientId});
-    if(personalSettings.playerName) wsParams.set("name", personalSettings.playerName);
+    if(personalSettings.playerName.trim()) wsParams.set("name", personalSettings.playerName);
+    else wsParams.set("guest_number", getGuestNumber());
     const playerTag = activePlayerTag(targetGid);
     if(playerTag) wsParams.set("tag", playerTag);
     const playerIcon = normalizePlayerIcon(personalSettings.playerIcon);
@@ -10517,7 +10555,15 @@ function connectWS(targetGid) {
     socket.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
-            if (data.type === "member_kifu_auto") {
+            if (data.type === "guest_number") {
+                if (event.target !== socket || personalSettings.playerName.trim() || !/^[0-9]{3}$/.test(data.number)) return;
+                rememberGuestNumber(data.number);
+                renderLobbyWelcomeName();
+                syncLobbyHall();
+                if (targetGid === gid && targetGid !== "lobby" && !isSpectator()) {
+                    void setName(mySeat, playerDisplayName());
+                }
+            } else if (data.type === "member_kifu_auto") {
                 window.goitaMembers?.automaticKifuResult(data);
             } else if (data.type === "hall_walkers") {
                 if (event.target === socket) lobbyHall?.showWalkers(data.walkers);
@@ -11494,7 +11540,7 @@ async function startGuidedPractice(practiceType) {
         }
         if (!data.ok || !data.game_id) throw new Error("練習用の部屋を準備できませんでした。");
         await enterRoom(data.game_id, data.room_name || data.game_id);
-        if (mySeat === "A") await setName("A", personalSettings.playerName || "");
+        if (mySeat === "A") await setName("A", playerDisplayName());
         if (data.open_preset) {
             openSettingsModal(gid, null, "match");
             const details = document.getElementById("presetHandsDetails");
@@ -11600,6 +11646,7 @@ function closeLobbySettings(event) {
 }
 
 function truncateLobbyPlayerName(playerName, maxCharacters = 5, suffix = "…") {
+    if (isNumberedGuestName(playerName)) return "G" + playerName.slice(-3);
     const characters = Array.from(String(playerName ?? ""));
     if (characters.length <= maxCharacters) return characters.join("");
     return `${characters.slice(0, maxCharacters).join("")}${suffix}`;
@@ -11734,7 +11781,7 @@ async function joinGatheringQueue() {
         for (let attempt = 0; attempt < 12; attempt += 1) {
             try {
                 const data = await gatheringApi("join", {
-                    name: personalSettings.playerName || "ゲスト",
+                    name: playerDisplayName(),
                     tag: activePlayerTag(MEETING_ROOM_GID),
                     icon: normalizePlayerIcon(personalSettings.playerIcon),
                 });
@@ -12336,7 +12383,7 @@ function syncLobbyHall() {
             ]));
             return {...room, seats, names: board.names, avatarNames: board.names, started: board.isStarted};
         }),
-        localName: personalSettings.playerName || "",
+        localName: playerDisplayName(),
         eventActive,
         peopleRows: lobbySitePeople.map(person => [
             person.name_is_default ? uiText(person.name || "ゲスト") : String(person.name || "ゲスト"),
@@ -12754,8 +12801,7 @@ function showSettingsTab(tabName) {
 }
 
 function syncPersonalSettingsControls() {
-    const currentSeatName = isSpectator() ? "" : sanitizeName(latestState?.player_names?.[mySeat] || "");
-    document.getElementById("personalPlayerName").value = personalSettings.playerName || currentSeatName;
+    document.getElementById("personalPlayerName").value = personalSettings.playerName || "";
     document.getElementById("personalPlayerTag").value = normalizePlayerTag(personalSettings.playerTag);
     renderPlayerIconPicker("personalPlayerIcon", personalSettings.playerIcon);
     document.getElementById("mobileChatPlacement").value =
@@ -13139,7 +13185,7 @@ async function savePersonalSettings() {
     try {
         localStorage.setItem(PERSONAL_SETTINGS_KEY, JSON.stringify(personalSettings));
         if (!isSpectator()) {
-            await setName(mySeat, personalSettings.playerName);
+            await setName(mySeat, playerDisplayName());
             await refresh();
         }
         if((previousPlayerName !== personalSettings.playerName || previousPlayerTag !== personalSettings.playerTag || previousPlayerIcon !== personalSettings.playerIcon) && currentWsGid){
@@ -13473,7 +13519,7 @@ function resetMemberKifuLibrary() {
         document.getElementById(id).value = "";
     });
     ["researchKifuDetailTitle", "researchKifuDetailMemo", "researchKifuDetailMeta", "researchKifuDetailTags",
-     "researchKifuStatus", "researchKifuDetailStatus"].forEach(id => document.getElementById(id).replaceChildren());
+     "researchKifuStatus", "researchKifuSaveStatus", "researchKifuDetailStatus"].forEach(id => document.getElementById(id).replaceChildren());
     renderResearchKifuTagOptions("researchKifuSaveTags", []);
     renderResearchKifuTagOptions("researchKifuEditTags", []);
 }
@@ -13815,7 +13861,7 @@ async function loadResearchKifuList() {
 }
 
 async function saveCurrentResearchKifu(anonymous = false) {
-    const status = document.getElementById("researchKifuStatus");
+    const status = document.getElementById("researchKifuSaveStatus");
     status.textContent = uiText("保存しています...");
     try {
         const data = await researchKifuApi("/save", {
@@ -13858,7 +13904,7 @@ async function importResearchKifuFile(event) {
     const input = event?.target;
     const file = input?.files?.[0];
     if (!file) return;
-    const status = document.getElementById("researchKifuStatus");
+    const status = document.getElementById("researchKifuSaveStatus");
     if (file.size > 200000) {
         status.textContent = uiText("棋譜ファイルは200KB以下にしてください。");
         input.value = "";
@@ -14884,7 +14930,7 @@ async function selectSeat(next, {emptyOnly = false} = {}) {
         }
         mySeat = next;
         lastSeat = next;
-        await setName(next, personalSettings.playerName || "");
+        await setName(next, playerDisplayName());
         trackAnalytics("seat_taken", {role: next === "A" ? "host" : "joined"});
     } else {
         mySeat = WATCH;
@@ -16430,7 +16476,7 @@ function buildSitePeopleFragment(sitePeople){
         name.textContent = uiText(rawName);
       }else{
         name.setAttribute("data-i18n-ignore", "");
-        name.textContent = rawName;
+        name.textContent = localizedPlayerName(rawName);
       }
       identity.appendChild(name);
       if(person?.score_title?.medal){
@@ -16527,7 +16573,7 @@ function chatSenderDisplayName(item){
   if(explicitName){
     return shouldTranslateChatItem(item) || explicitName === "観戦" || explicitName === "ゲスト"
       ? uiText(explicitName)
-      : explicitName;
+      : localizedPlayerName(explicitName);
   }
   const raw = String(item?.sender || item?.seat || "観戦");
   const seat = String(item?.seat || "").toUpperCase();
@@ -17269,7 +17315,7 @@ async function sendRoomChatPayload(event, stampId = "", centered = false){
       body: JSON.stringify({
         seat: isSpectator() ? WATCH : mySeat,
         client_id: clientId,
-        name: personalSettings.playerName || "",
+        name: playerDisplayName(),
         tag: activePlayerTag(gid),
         icon: normalizePlayerIcon(personalSettings.playerIcon),
         message,
@@ -17401,7 +17447,7 @@ async function sendLobbyChatPayload(event, stampId = ""){
       body: JSON.stringify({
         seat: WATCH,
         client_id: clientId,
-        name: personalSettings.playerName || "",
+        name: playerDisplayName(),
         tag: activePlayerTag("lobby"),
         icon: normalizePlayerIcon(personalSettings.playerIcon),
         message,
@@ -17453,7 +17499,7 @@ async function askLobbyChatAi(){
       body: JSON.stringify({
         seat: WATCH,
         client_id: clientId,
-        name: personalSettings.playerName || "",
+        name: playerDisplayName(),
         tag: activePlayerTag("lobby"),
         message,
         language: window.goitaI18n?.getLanguage?.() || "ja",
@@ -17503,7 +17549,7 @@ async function askChatAi(){
       body: JSON.stringify({
         seat: isSpectator() ? WATCH : mySeat,
         client_id: clientId,
-        name: personalSettings.playerName || "",
+        name: playerDisplayName(),
         tag: activePlayerTag(gid),
         message,
         language: window.goitaI18n?.getLanguage?.() || "ja"
@@ -18848,7 +18894,7 @@ function renderBoard(state){
           inner.style.alignItems = "center";
           inner.style.justifyContent = "center";
           
-          const displayName = names[seat] ? sanitizeName(names[seat]) : "";
+          const displayName = names[seat] ? localizedPlayerName(sanitizeName(names[seat])) : "";
           const nameText = document.createElement("span");
           nameText.className = "board-player-name";
           const speakingSuffix = voiceChatIsSpeaking(seat) ? " 🎙" : "";

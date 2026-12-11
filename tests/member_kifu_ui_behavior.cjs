@@ -45,7 +45,7 @@ const source = html.slice(html.indexOf('async function researchKifuApi('), html.
   const text = context.researchKifuDownloadText({payload: {dealer: 'A', hand: {p0: 'し', p1: 'し', p2: 'し', p3: 'し'}, game: [['0','し','し']], player_names: {A: 'Alice'}}});
   assert.match(text, /version: 1\.0/);
   assert.match(text, /Alice/);
-  const elements = Object.fromEntries(['researchKifuStatus', 'researchKifuTitle', 'researchKifuMemo', 'researchKifuImportMySeat'].map(id => [id, {value:'',textContent:''}]));
+  const elements = Object.fromEntries(['researchKifuSaveStatus', 'researchKifuTitle', 'researchKifuMemo', 'researchKifuImportMySeat'].map(id => [id, {value:'',textContent:''}]));
   elements.researchKifuImportMySeat.value = 'D';
   let imported;
   const importContext = vm.createContext({
@@ -59,7 +59,7 @@ const source = html.slice(html.indexOf('async function researchKifuApi('), html.
   await importContext.importResearchKifuFile({target:input});
   assert.equal(imported.my_seat,'D');
   assert.equal(imported.title,'match');
-  assert.equal(elements.researchKifuStatus.textContent,'10局の棋譜を局ごとに保存しました。');
+  assert.equal(elements.researchKifuSaveStatus.textContent,'10局の棋譜を局ごとに保存しました。');
   assert.equal(input.value,'');
 
   const detailElements = new Map();

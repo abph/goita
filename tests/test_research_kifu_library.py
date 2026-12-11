@@ -249,7 +249,12 @@ def test_settings_popup_contains_the_research_library_workflow():
     assert '<summary id="memberKifuSaveTitle">棋譜をサーバーに保存</summary>' in HTML
     assert 'placeholder="タイトル　例：終盤の王受け"' in HTML
     assert 'placeholder="気になった点をメモできます"' in HTML
-    assert '<strong>棋譜一覧</strong>' in HTML
+    assert '<h4 id="researchKifuListTitle">棋譜一覧</h4>' in HTML
+    assert '<strong>棋譜の名前</strong>' in HTML
+    order = ["researchKifuListTitle", "researchKifuList", "researchKifuStatisticsTitle",
+             "researchKifuAnalysisTitle", "memberKifuSaveTitle", "researchKifuDetailView"]
+    positions = [HTML.index(f'id="{name}"') for name in order]
+    assert positions == sorted(positions)
     assert 'class="research-kifu-list-header-action">操作</span>' in HTML
     assert 'id="researchKifuQuota" class="member-kifu-quota"' in HTML
     assert '<label for="researchKifuTitle">タイトル</label>' not in HTML

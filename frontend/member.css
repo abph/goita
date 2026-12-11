@@ -8,7 +8,8 @@
 .member-panel .member-room-seat span { min-width: 0; overflow-wrap: anywhere; }
 .member-panel .member-room-seat button { flex: 0 0 auto; }
 .member-page-mode .settings-tabs { display: none; }
-.member-panel .member-kifu-save-section { padding: 12px; margin-bottom: 22px; border: 1px solid #d7c2a4; border-radius: 6px; }
+.member-panel .member-kifu-save-section { padding: 12px; margin-top: 22px; border: 1px solid #d7c2a4; border-radius: 6px; }
+.member-panel #researchKifuSaveStatus:empty, .member-panel #researchKifuStatus:empty { display: none; }
 .member-panel .member-kifu-save-section > summary { cursor: pointer; font-size: 15px; font-weight: 700; }
 .member-panel .member-kifu-save-section[open] > summary { margin-bottom: 12px; }
 .member-panel .member-kifu-save-section > summary:focus-visible { outline: 2px solid #176b57; outline-offset: 4px; }
@@ -35,6 +36,15 @@
 .member-panel .research-kifu-analysis-table td:first-child { text-align: left; }
 .member-panel .research-kifu-analysis-footnote { margin: 12px 0 0; color: #67717d; font-size: 10px; line-height: 1.6; }
 .member-auto-kifu-notice { font-size: 13px; color: #9e2929; background: #fff3f3; padding: 8px; overflow-wrap: anywhere; }
+.member-first-kifu:not([hidden]) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; position: relative;
+  max-width: 760px; margin: 8px auto; padding: 10px 36px 10px 12px; box-sizing: border-box;
+  font-size: 13px; line-height: 1.5; background: #edf7f3; color: #224d41; border-radius: 8px;
+}
+.member-first-kifu > div { flex: 1 1 300px; }
+.member-first-kifu strong { display: block; }
+.member-first-kifu button { margin: 0; padding: 6px 10px; font-size: 13px; border: none; background: #176b57; color: white; }
+.member-first-kifu .member-first-kifu-close { position: absolute; top: 0; right: 0; padding: 6px 10px; background: transparent; color: inherit; font-size: 18px; }
 .member-panel .member-tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid #d4d9dd; }
 .member-panel .member-tabs button {
   flex: 1; min-width: 0; margin: 0; padding: 8px 6px;
@@ -66,6 +76,9 @@
 .member-panel h4 { margin: 8px 0 16px; font-size: 15px; }
 .member-panel form { display: grid; gap: 12px; }
 .member-panel form label { display: grid; gap: 5px; font-weight: 700; }
+.member-panel .member-register-auto { margin: 0; padding: 10px; background: #edf7f3; border-radius: 6px; cursor: pointer; line-height: 1.5; }
+.member-panel .member-register-auto input { width: 16px; height: 16px; accent-color: #176b57; }
+.member-panel .member-register-auto small { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: #435650; }
 .member-panel form input {
   width: 100%; min-width: 0; box-sizing: border-box;
   padding: 8px; border: 1px solid #aeb7c0; border-radius: 4px;

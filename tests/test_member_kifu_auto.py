@@ -61,6 +61,7 @@ def test_seated_connected_opted_in_named_seat_and_dedup(library):
     members.kifu_auto_save(token, True)
     events = save_connected_round(store, game, connections)
     assert events[0][1]["status"] == "saved"
+    assert events[0][1]["first_auto_save"] is True
     record = store.access(token, store.list(token)[0]["id"])
     assert record["my_seat"] == "C"
     assert record["payload"]["anonymous"] is False
@@ -76,6 +77,8 @@ def test_seated_connected_opted_in_named_seat_and_dedup(library):
     store.access(token, record["id"], action="delete")
     assert save_connected_round(store, game, connections) == []
     assert store.list(token) == []
+    game["member_kifu_round_id"] = "another-round"
+    assert save_connected_round(store, game, connections)[0][1]["first_auto_save"] is False
 
 
 def test_free_member_auto_save_includes_two_first_achievement_slots(library):

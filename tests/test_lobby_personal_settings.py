@@ -37,10 +37,51 @@ def test_lobby_name_prompt_reuses_personal_player_name() -> None:
     assert 'id="lobbyNameInput"' in html
     assert "function renderLobbyWelcomeName()" in html
     assert "function saveLobbyName(event)" in html
-    assert "personalSettings = {...personalSettings, playerName};" in html
+    assert "personalSettings = {...personalSettings, playerName, playerIcon};" in html
     assert 'localStorage.setItem(PERSONAL_SETTINGS_KEY, JSON.stringify(personalSettings));' in html
     assert 'if (lobbyNameInput) lobbyNameInput.value = playerName;' in html
-    assert 'if (previousPlayerName !== playerName && currentWsGid) connectWS(currentWsGid);' in html
+    assert 'if ((previousPlayerName !== playerName || previousPlayerIcon !== playerIcon) && currentWsGid) connectWS(currentWsGid);' in html
+    assert 'document.getElementById("personalPlayerName").value = personalSettings.playerName || "";' in html
+    assert 'wsParams.set("guest_number", getGuestNumber())' in html
+    assert 'await setName(next, playerDisplayName())' in html
+
+
+def test_guest_numbers_are_unique_while_online_and_do_not_unmask_private_rooms(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from backend import app
+
+    class Socket:
+        cookies = {}
+        headers = {}
+        url = SimpleNamespace(scheme="wss", netloc="testserver")
+
+        async def accept(self):
+            pass
+
+    manager = app.ConnectionManager()
+    monkeypatch.setattr(app, "manager", manager)
+    monkeypatch.setattr(app, "GAMES", {})
+    app.setup_main_rooms()
+    private = next(iter(app.PRIVATE_ROOM_NAMES))
+    app.GAMES[private] = app._create_game_obj(dealer="A")
+
+    async def check():
+        first, second = Socket(), Socket()
+        assert await manager.connect(first, "lobby", "one", guest_number="007") == "ゲスト007"
+        assert await manager.connect(Socket(), "lobby", "one", guest_number="007") == "ゲスト007"
+        name = await manager.connect(second, "lobby", "two", guest_number="007")
+        assert name != "ゲスト007" and len(name) == 6 and name[-3:].isdigit()
+        assert await manager.connect(Socket(), "lobby", "three", "花子", guest_number="007") == "花子"
+        assert await manager.connect(Socket(), "lobby", "four", guest_number="12x") == ""
+        assert name in {p["name"] for p in app.list_rooms()["site_people"]}
+        manager.disconnect(second, "lobby", "two")
+        assert await manager.connect(Socket(), private, "two", guest_number=name[-3:]) == name
+        public_names = {p["name"] for p in app.list_rooms()["site_people"]}
+        assert "＊＊＊＊" in public_names and name not in public_names
+        assert name in {p["name"] for p in app.list_rooms(private, "two")["site_people"]}
+
+    asyncio.run(check())
 
 
 def test_lobby_language_switcher_is_inside_personal_settings() -> None:

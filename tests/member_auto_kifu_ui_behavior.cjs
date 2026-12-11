@@ -7,6 +7,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   const status = {textContent: ''};
   const notice = {hidden: true, textContent: ''};
+  const firstNotice = {hidden: true};
   const autoSave = {checked: false, disabled: false};
   const listeners = {};
   const root = {innerHTML: '', querySelector: () => status, querySelectorAll: () => [],
@@ -15,7 +16,8 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   let invalidations = 0, fail = false, lastRequest;
   const context = vm.createContext({
     document: {querySelectorAll: s => s === '[data-member-panel]' ? [root] : [],
-      getElementById: id => id === 'researchKifuAutoSave' ? autoSave : id === 'memberAutoKifuNotice' ? notice : {appendChild() {}}},
+      getElementById: id => id === 'researchKifuAutoSave' ? autoSave : id === 'memberAutoKifuNotice' ? notice :
+        id === 'memberFirstKifuNotice' ? firstNotice : {appendChild() {}}},
     fetch: async (url, options) => {
       lastRequest = {url, options};
       if (url.endsWith('kifu-auto-save')) {
@@ -42,10 +44,15 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
   listeners.change({target: input});
   await tick();
   assert.equal(autoSave.checked, true); // Failed request must not pretend consent changed.
-  context.goitaMembers.automaticKifuResult({member_id: 'other', status: 'saved'});
+  context.goitaMembers.automaticKifuResult({member_id: 'other', status: 'saved', first_auto_save: true});
   assert.equal(invalidations, 0);
+  assert.equal(firstNotice.hidden, true);
+  context.goitaMembers.automaticKifuResult({member_id: member.member_id, status: 'saved', first_auto_save: true});
+  assert.equal(firstNotice.hidden, false);
+  assert.equal(notice.hidden, true);
   context.goitaMembers.automaticKifuResult({member_id: member.member_id, status: 'saved'});
-  assert.equal(invalidations, 1);
+  assert.equal(invalidations, 2);
+  assert.equal(firstNotice.hidden, true);
   context.goitaMembers.automaticKifuResult({member_id: member.member_id, status: 'limit'});
   assert.equal(autoSave.checked, false);
   assert.equal(notice.hidden, false);

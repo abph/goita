@@ -175,7 +175,7 @@ async function openTraceResult(attemptId = '') {
     for (const item of data.ranking) {
       const row = document.createElement('tr');
       if (item.self) row.className = 'trace-ranking-self';
-      const values = [`${item.rank}位`, `${item.name}（${item.attempt_no === 1 ? '初回' : `${item.attempt_no}回目`}）${item.guest ? '（ゲスト）' : ''}${item.self ? '（自分）' : ''}`,
+      const values = [`${item.rank}位`, `${localizedPlayerName(item.name)}（${item.attempt_no === 1 ? '初回' : `${item.attempt_no}回目`}）${item.guest && !isNumberedGuestName(item.name) ? '（ゲスト）' : ''}${item.self ? '（自分）' : ''}`,
         traceSigned(item.improvement), traceDate(item.finished_at)];
       for (const text of values) {
         const cell = document.createElement('td');

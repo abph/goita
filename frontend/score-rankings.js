@@ -17,10 +17,10 @@ function renderScoreAttackLobbyRanking(list, entries) {
     rank.textContent = `${item?.rank ?? index + 1}位`;
     playerName.className = 'score-attack-daily-player-name';
     playerName.dataset.i18nIgnore = '';
-    playerName.textContent = item?.name ?? '—';
-    playerName.title = item?.name ?? '';
+    playerName.textContent = localizedPlayerName(item?.name ?? '—');
+    playerName.title = localizedPlayerName(item?.name ?? '');
     name.append(playerName);
-    if (item?.guest) {
+    if (item?.guest && !isNumberedGuestName(item.name)) {
       const guest = document.createElement('span');
       guest.className = 'score-attack-daily-guest';
       guest.textContent = '（ゲスト）';
@@ -106,7 +106,7 @@ async function openScoreRankings(period = 'daily') {
       if (item.self) row.className = 'trace-ranking-self';
       const reward = item.reward ? `${item.reward.medal} ` : '';
       for (const value of [`${item.rank}位`,
-        `${reward}${item.name}${item.guest ? '（ゲスト）' : ''}${item.self ? '（自分）' : ''}`,
+        `${reward}${localizedPlayerName(item.name)}${item.guest && !isNumberedGuestName(item.name) ? '（ゲスト）' : ''}${item.self ? '（自分）' : ''}`,
         weekly ? `${item.score}点` : traceSigned(item.score), `${item.games}局`]) {
         const cell = document.createElement('td');
         cell.textContent = value;
