@@ -6,7 +6,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=20261211byline" />
-  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211walk" />
+  <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211wall" />
   <title>そろうごいた</title>
   <style>
     /* ===== 和風テイストのビジュアル強化 ===== */
@@ -5940,7 +5940,7 @@
     <header class="hall-header">
       <div>
         <h2 id="lobbyHallTitle">どこかの集会室</h2>
-        <p class="hall-help">WASDで移動、マウスで視点移動、Eで操作、Escでカーソルに戻ります。</p>
+        <p class="hall-help">WASDで移動、マウスで視点移動、E（またはクリック）で操作、Escでカーソルに戻ります。</p>
         <div class="hall-match-heading" data-i18n-ignore>
           <strong class="hall-match-title"></strong>
           <span class="hall-match-score"></span>
@@ -7654,8 +7654,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261211byline"></script>
-<script src="/static/i18n.js?v=20261211byline"></script>
+<script src="/static/i18n-en.js?v=20261211wall"></script>
+<script src="/static/i18n.js?v=20261211wall"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -12440,7 +12440,7 @@ async function openLobbyHall(button) {
     if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     try {
         if (!lobbyHall) {
-            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211byline");
+            const { createLobbyHall } = await import("/static/lobby-hall.js?v=20261211wall");
             if (!lobbyHall) {
                 lobbyHall = createLobbyHall(document.getElementById("lobbyHall"), {
                     translate: uiText,
@@ -12476,7 +12476,6 @@ async function openLobbyHall(button) {
                         await returnToLobby();
                         return true;
                     },
-                    renderKifu: (payload, container) => renderResearchKifuBoard(payload, {container}),
                     kifuSnapshot: lobbyHallKifuSnapshot,
                     openContact: () => openSiteInfo("contact"),
                     fillStamps: (picker, send) => {

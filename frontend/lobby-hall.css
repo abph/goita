@@ -113,26 +113,6 @@ body.hall-playing #gameView { display: none !important; }
 .hall-seat { min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .hall-room-list { display: grid; gap: 5px; }
 .hall-room-list button { text-align: left; overflow-wrap: anywhere; }
-#lobbyHall .hall-kifu-board {
-  --research-cell: minmax(0, 1fr);
-  --research-gap: 2px;
-  width: 100%;
-  aspect-ratio: 1;
-  margin: 8px 0;
-}
-#lobbyHall .hall-kifu-board .research-kifu-piece span {
-  font-size: clamp(10px, 6cqw, 15px);
-  transform: translateY(1px);
-}
-#lobbyHall .hall-kifu-board .research-kifu-center-score {
-  padding: 1px;
-  font-size: clamp(8px, 4.1cqw, 10px);
-}
-#lobbyHall .hall-kifu-board .research-kifu-move-number {
-  min-width: 13px;
-  height: 13px;
-  font-size: 8px;
-}
 .hall-match, .hall-hand-controls, .hall-match-heading { display: none; }
 .hall-playing .hall-match, .hall-playing .hall-hand-controls { display: block; }
 .hall-playing .hall-match-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 4px; font-size: 14px; }

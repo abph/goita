@@ -13,6 +13,8 @@ const AD_COLORS = {
 const MOVEMENT_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 const ROWS_PER_COLUMN = 10;
 const ROWS_PER_PAGE = ROWS_PER_COLUMN * 2;
+// Shared canvas coordinates for painting titles and picking them with the reticle.
+const BULLETIN = { x: 28, y: 126, width: 552, height: 62, step: 72, notesY: 562, lines: 4 };
 const KIFU_SEAT_LABELS = [["A", 4, 5.5], ["B", 5.5, 4], ["C", 4, 2.5], ["D", 2.5, 4]];
 const KIFU_SEAT_ROTATIONS = new Map(SEATS.map(([seat, , , rotation]) => [seat, -rotation]));
 
@@ -25,6 +27,22 @@ function signText(context, value, x, y, width) {
     text = characters.join("") + "…";
   }
   context.fillText(text, x, y);
+}
+
+function wrapSignLines(context, text, width) {
+  const lines = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line = "";
+    for (const ch of paragraph) {
+      if (line && context.measureText(line + ch).width > width) {
+        lines.push(line);
+        line = "";
+      }
+      line += ch;
+    }
+    lines.push(line);
+  }
+  return lines;
 }
 
 export class HallScene {
@@ -48,12 +66,18 @@ export class HallScene {
     this.seatedDrag = null;
     this.locked = false;
     this.playerPage = 0;
+    this.bulletinHover = -1;
+    this.notePage = 0;
     this.frame = 0;
     this.lastTime = 0;
     this.reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.events = new AbortController();
     const options = { signal: this.events.signal };
-    canvas.addEventListener("click", () => this.lock(), options);
+    canvas.addEventListener("click", event => {
+      if (this.sitting || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (this.locked) this.activateAim();
+      else void this.lock();
+    }, options);
     canvas.addEventListener("contextmenu", event => {
       if (this.sitting) event.preventDefault();
     }, options);
@@ -638,8 +662,13 @@ export class HallScene {
     sign.texture.needsUpdate = true;
   }
 
-  paintBulletin(sign, {title, rows, current, board, status, author}, footer) {
-    const key = JSON.stringify([title, rows, current, board, status, author, footer]);
+  paintBulletin(sign, {title, rows, current, board, status, author, id, description}, footer) {
+    if (sign.postId !== id) {
+      sign.postId = id;
+      this.notePage = 0;
+    }
+    const key = JSON.stringify([id, title, rows, current, board, status, author, description, footer,
+      this.bulletinHover, this.notePage, this.panelData.nextPage]);
     if (sign.key === key) return;
     sign.key = key;
     const {width, height} = sign.canvas;
@@ -652,21 +681,40 @@ export class HallScene {
     context.textBaseline = "middle";
     context.textAlign = "left";
     context.font = "700 62px system-ui, sans-serif";
-    signText(context, title, 30, 54, width - 60);
+    signText(context, title, 30, 54, 590);
+    context.font = "36px system-ui, sans-serif";
+    signText(context, author, 630, 54, width - 660);
+    const box = BULLETIN;
+    context.font = "600 36px system-ui, sans-serif";
     rows.forEach((name, index) => {
-      const y = 136 + index * 86;
-      context.fillStyle = index === current ? "#c9dfd8" : "#e7ede6";
-      context.fillRect(28, y, 552, 72);
+      const y = box.y + index * box.step;
+      context.fillStyle = index === this.bulletinHover ? "#ffe4a4" : index === current ? "#c9dfd8" : "#e7ede6";
+      context.fillRect(box.x, y, box.width, box.height);
+      if (index === current) {
+        context.fillStyle = "#197063";
+        context.fillRect(box.x, y, 10, box.height);
+      }
       context.fillStyle = "#183f46";
-      context.font = "600 42px system-ui, sans-serif";
-      signText(context, name, 47, y + 36, 510);
+      signText(context, name, box.x + 20, y + box.height / 2, box.width - 38);
     });
+    const name = rows[current] || "";
+    const fullTitle = context.measureText(name).width > box.width - 38 ? name : "";
     if (board) this.paintKifuBoard(context, board, 630, 134);
     context.fillStyle = "#183f46";
-    context.font = "40px system-ui, sans-serif";
-    if (author && !status) signText(context, author, 30, 685, 550);
-    if (status) signText(context, status, 30, rows.length ? 685 : 160, width - 60);
-    signText(context, footer, 30, height - 33, width - 60);
+    context.font = "30px system-ui, sans-serif";
+    const lines = wrapSignLines(context, status || [fullTitle, description].filter(Boolean).join("\n"), box.width);
+    this.notePages = Math.max(1, Math.ceil(lines.length / box.lines));
+    this.notePage = Math.min(this.notePage, this.notePages - 1);
+    const start = this.notePage * box.lines;
+    lines.slice(start, start + box.lines).forEach((line, i) => {
+      context.fillText(line, box.x, (rows.length ? box.notesY : box.y) + 20 + i * 37);
+    });
+    if (this.notePages > 1) {
+      context.fillStyle = "#197063";
+      signText(context, `${this.notePage + 1}/${this.notePages}  ${this.panelData.nextPage}`, box.x, 730, box.width);
+    }
+    context.fillStyle = "#183f46";
+    if (rows.length) signText(context, footer, 30, height - 30, width - 60);
     sign.texture.needsUpdate = true;
   }
 
@@ -775,18 +823,7 @@ export class HallScene {
     context.font = "700 57px system-ui, sans-serif";
     signText(context, ad.title, 40, 130, width - 80);
     context.font = "38px system-ui, sans-serif";
-    const lines = [];
-    for (const paragraph of ad.message.split(/\r?\n/)) {
-      let line = "";
-      for (const character of paragraph) {
-        if (context.measureText(line + character).width > width - 80 && line) {
-          lines.push(line);
-          line = "";
-        }
-        line += character;
-      }
-      lines.push(line);
-    }
+    const lines = wrapSignLines(context, ad.message, width - 80);
     lines.slice(0, 9).forEach((line, i) => {
       signText(context, i === 8 && lines.length > 9 ? line + "…" : line, 40, 202 + i * 43, width - 80);
     });
@@ -917,15 +954,23 @@ export class HallScene {
       this.scheduleFrame();
     } else if (event.code === "KeyE" && !event.repeat) {
       event.preventDefault();
-      const target = this.aimedTarget();
-      if (target?.kind === "players" && this.playerPages > 1) {
-        this.playerPage = (this.playerPage + 1) % this.playerPages;
-        this.paintPanels();
-        this.scheduleFrame();
-      } else if (target) {
-        this.onActivate(target);
-      }
+      this.activateAim();
     }
+  }
+
+  activateAim() {
+    const target = this.aimedTarget();
+    if (!target || this.sitting) return;
+    if (target.kind === "players" && this.playerPages > 1) {
+      this.playerPage = (this.playerPage + 1) % this.playerPages;
+    } else if (target.kind === "bulletin" && target.notes) {
+      this.notePage = (this.notePage + 1) % this.notePages;
+    } else {
+      this.onActivate(target);
+      return;
+    }
+    this.paintPanels();
+    this.scheduleFrame();
   }
 
   canMoveTo(x, z) {
@@ -978,7 +1023,19 @@ export class HallScene {
     const hit = this.raycaster.intersectObjects(this.targets, false).find(({ object }) => object.visible);
     const at = this.avatar.position;
     if (!hit || hit.distance > 4.7 || Math.hypot(hit.point.x - at.x, hit.point.z - at.z) > 2.35) return null;
-    return hit.object.userData.target;
+    const target = hit.object.userData.target;
+    if (target.kind !== "bulletin" || !hit.uv) return target;
+    const {canvas} = this.panels.get("bulletin");
+    const x = hit.uv.x * canvas.width;
+    const y = (1 - hit.uv.y) * canvas.height;
+    const box = BULLETIN;
+    if (x < box.x || x >= box.x + box.width) return target;
+    const row = Math.floor((y - box.y) / box.step);
+    if (row >= 0 && row < this.panelData.bulletin.rows.length && (y - box.y) % box.step < box.height) {
+      return {...target, row};
+    }
+    if (this.notePages > 1 && y >= box.notesY && y < 750) return {...target, notes: true};
+    return target;
   }
 
   draw() {
@@ -1030,7 +1087,13 @@ export class HallScene {
     this.camera.updateMatrixWorld();
     this.avatar.rotation.y = this.yaw;
     const target = this.aimedTarget();
-    const reading = target?.kind === "players";
+    const reading = target?.kind === "players" || target?.kind === "bulletin";
+    if (reading) this.avatarName.mesh.visible = false;
+    const hover = this.locked && target?.kind === "bulletin" ? target.row ?? -1 : -1;
+    if (hover !== this.bulletinHover) {
+      this.bulletinHover = hover;
+      this.paintBulletin(this.panels.get("bulletin"), this.panelData.bulletin, this.panelData.read);
+    }
     for (const material of this.avatarMaterials) {
       material.opacity = reading ? 0.25 : 1;
       material.depthWrite = !reading;
