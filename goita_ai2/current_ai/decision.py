@@ -157,6 +157,7 @@ class DecisionMixin:
             or detail.startswith("attack_avoid_false_sequence_signal")
             or detail.startswith("attack_truthful_first_pair_signal_")
             or detail == "attack_opening_lance_royal_signal"
+            or detail == "attack_opening_block_receive_preference"
             or detail.startswith("pass_ally_kyosha_continuation")
             or detail.startswith("pass_preserve_public_unstoppable_finish_piece_")
             or detail.startswith("pass_ally_reach_royal_")
@@ -2323,6 +2324,9 @@ class DecisionMixin:
             elif plan.get("opening_lance_signal"):
                 self._set_decision_reason("score_fallback")
                 self._set_score_fallback_detail("attack_opening_lance_royal_signal")
+            elif plan.get("opening_block_receive_preference"):
+                self._set_decision_reason("score_fallback")
+                self._set_score_fallback_detail("attack_opening_block_receive_preference")
             else:
                 self._set_decision_reason("score_fallback")
                 self._set_score_fallback_detail(

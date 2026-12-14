@@ -44,5 +44,16 @@ for (const language of ['ja', 'en', 'zh']) {
   })), language, 'attack');
   assert.match(opening, language === 'ja' ? /馬を伏せて金で攻める.*受けに残す駒：し・角・飛/ :
     language === 'en' ? /hide .*attack with .*Kept for receiving: / : /伏馬、攻金.*保留用于接牌：/);
+  const blockPreference = context.localizeGameLogAttackCandidates(encodeURIComponent(JSON.stringify({
+    opening_block_receive_preference: {
+      previous_action: ['attack_after_block', '1', '6'],
+      selected_action: ['attack_after_block', '7', '6'],
+      royal_only_attacks: 3,
+      previous_receive_types: ['3', '4', '5', '6', '7'],
+      receive_types: ['1', '3', '4', '5', '6', '7'],
+    },
+  })), language, 'attack');
+  assert.match(blockPreference, language === 'ja' ? /3回.*しから飛.*5種類から6種類/ :
+    language === 'en' ? /3 with either block.*from 5 to 6/ : /3次.*6种.*5种/);
 }
 console.log('Receive proofs, guaranteed-route comparisons and opening plan logs passed in all three languages');

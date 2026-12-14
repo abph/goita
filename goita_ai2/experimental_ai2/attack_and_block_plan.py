@@ -10,6 +10,69 @@ class AttackAndBlockPlanMixin:
     LANCE_ROYAL_SIGNAL_BONUS = 60.0
     LANCE_SIGNAL_UNCOVERED_RETURN_WEIGHT = 80.0
 
+    def _opening_block_receive_preference(
+        self, state, player, same_attack_actions, baseline, *, has_non_king_attack_option,
+    ):
+        """Compare receiving options without giving up planned royal-only attacks."""
+        if self.final_shi_risk:
+            return None
+        original, original_plan = baseline
+        tracker = self._track[id(state)]
+        pool = self._public_unknown_piece_pool(state, player, tracker)
+        if pool is None or not (pool["8"] or pool["9"]):
+            return None
+        royal_only_pieces = {piece for piece in ("3", "4", "5", "6", "7") if pool[piece] == 0}
+
+        def royal_only_attacks(steps):
+            # Going out ends the round before anyone can receive the last attack.
+            return sum(attack in royal_only_pieces for _, attack in steps[:-1])
+
+        def receive_types(hand):
+            cards = tuple(hand)
+            return [piece for piece in sorted(POINTS) if self._forced_win_receive_options(cards, piece)]
+
+        required = royal_only_attacks(original_plan["steps"])
+        if not required:
+            return None
+        original_receives = receive_types(
+            self._hand_after_attack_action(state.hands[player], original)
+        )
+        candidates = []
+        for action in same_attack_actions:
+            if action == original:
+                continue
+            remaining = self._hand_after_attack_action(state.hands[player], action)
+            types = receive_types(remaining)
+            if len(types) <= len(original_receives):
+                continue
+            future = self._future_attack_plan_for_action(state, player, action)
+            if future is None:
+                continue
+            steps = [(action[1], action[2]), *future["steps"]]
+            if len(steps) == len(original_plan["steps"]) and royal_only_attacks(steps) == required:
+                candidates.append((action, types))
+        if not candidates:
+            return None
+
+        widest = max(len(types) for _, types in candidates)
+        action, plan = super()._eight_card_shallow_plan_action(
+            state, player, [a for a, types in candidates if len(types) == widest],
+            has_non_king_attack_option=has_non_king_attack_option,
+        )
+        # The proof comparison still decides whether this provisional route wins.
+        tracker["shallow_eight_card_plan"] = original_plan
+        plan["opening_block_receive_preference"] = {
+            "previous_action": list(original),
+            "selected_action": list(action),
+            "royal_only_attacks": required,
+            "previous_receive_types": original_receives,
+            "receive_types": next(types for a, types in candidates if a == action),
+            "previous_projected_score": round(original_plan["projected_score"], 2),
+            "projected_score": round(plan["projected_score"], 2),
+            "steps": plan["steps"],
+        }
+        return action, plan
+
     def _opening_counterattack_coverage(self, state, player, action, pool):
         _, block, attack = action
         remaining = self._remaining_hand_after_attack_action(state, player, block, attack)
@@ -241,6 +304,12 @@ class AttackAndBlockPlanMixin:
     def _finalize_attack_candidate_snapshot(self, actions, chosen):
         super()._finalize_attack_candidate_snapshot(actions, chosen)
         detail = self.last_score_fallback_detail or ""
+        if detail == "attack_opening_block_receive_preference":
+            tracker = self._track.get(getattr(self, "_live_plan_review_state_id", None), {})
+            evidence = (tracker.get("shallow_eight_card_plan") or {}).get("opening_block_receive_preference")
+            if evidence is not None and tuple(evidence["selected_action"]) == chosen:
+                self.last_attack_candidate_snapshot["opening_block_receive_preference"] = evidence
+            return
         if detail == "attack_opening_lance_royal_signal":
             tracker = self._track.get(getattr(self, "_live_plan_review_state_id", None), {})
             plan = tracker.get("shallow_eight_card_plan") or {}

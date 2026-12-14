@@ -8017,6 +8017,11 @@ function localizeGameLogAiDetail(detail, language) {
         if(language === "zh") return "同时规划进攻和伏牌，保留可用于接牌的棋子。";
         return "攻めの予定と伏せ候補を組み、受けに使える駒を残す。";
     }
+    if(detail === "attack_opening_block_receive_preference") {
+        if(language === "en") return "Keep the same number of planned attacks that only a King can receive. Choose the hidden piece that leaves more ways to receive.";
+        if(language === "zh") return "保留同样次数只能用王或玉接牌的进攻，并选择能保留更多接牌种类的伏牌。";
+        return "王か玉でしか受けられない攻めの回数を保ち、より多くの種類を受けられるように伏せる。";
+    }
     if(detail === "attack_opening_lance_royal_signal") {
         if(language === "en") return "Open with a single lance to signal a possible King pair to the partner. Keep both Kings and shi in reserve, accounting for the risk of a returned lance.";
         if(language === "zh") return "用仅有的一枚香开局，向搭档提示可能同时持有王和玉。保留王、玉与し，并考虑对手用香反攻的风险。";
@@ -8375,6 +8380,17 @@ function localizeGameLogAttackCandidates(payload, language, candidateKind = "att
         snapshot = JSON.parse(decodeURIComponent(String(payload || "")));
     } catch (_error) {
         return "";
+    }
+    if(snapshot?.opening_block_receive_preference) {
+        const comparison = snapshot.opening_block_receive_preference;
+        const original = gameLogCandidatePieceLabel(comparison.previous_action[1], language);
+        const chosen = gameLogCandidatePieceLabel(comparison.selected_action[1], language);
+        const count = comparison.royal_only_attacks;
+        const before = comparison.previous_receive_types.length;
+        const after = comparison.receive_types.length;
+        if(language === "en") return `Planned attacks only a King can receive: ${count} with either block. Hiding ${chosen} instead of ${original} increases the attack types we can receive from ${before} to ${after}.`;
+        if(language === "zh") return `两种伏牌都保留${count}次只能用王或玉接牌的进攻。伏${chosen}时可接${after}种牌，伏${original}时可接${before}种。`;
+        return `どちらも王か玉でしか受けられない攻めを${count}回残せる。伏せ駒を${original}から${chosen}に変えると、受けられる駒が${before}種類から${after}種類に増える。`;
     }
     if(snapshot?.attack_and_block_plan) {
         const plan = snapshot.attack_and_block_plan;

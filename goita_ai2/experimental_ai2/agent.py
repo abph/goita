@@ -169,9 +169,9 @@ class RuleBasedAgent(AllyRoyalContinuationMixin, GuaranteedReceiveComparisonMixi
     ) -> Optional[Tuple[Action, Dict[str, object]]]:
         """Protect a strong opening's guaranteed score when choosing a block.
 
-        The established planner first chooses the attack purpose.  For an
-        absolute A-or-better hand, compare every legal hidden piece paired with
-        that same attack by the existing exact branch solver.  This includes
+        The established planner first chooses the attack purpose. Compare the
+        legal blocks by the exact solver for strong hands or when preserving
+        receiving options would change the opening. This includes
         both a full lap of passes and branches where another player receives
         the opening attack and returns a different piece.
         """
@@ -189,8 +189,6 @@ class RuleBasedAgent(AllyRoyalContinuationMixin, GuaranteedReceiveComparisonMixi
 
         axes = self._initial_hand_axes_for_state(state, player)
         absolute_rank = str(axes.get("absolute_rank", axes.get("rank", "D")))
-        if absolute_rank not in self.STRONG_OPENING_CONTINUATION_ABSOLUTE_RANKS:
-            return baseline
 
         baseline_action, baseline_plan = baseline
         baseline_attack = baseline_action[2]
@@ -205,6 +203,13 @@ class RuleBasedAgent(AllyRoyalContinuationMixin, GuaranteedReceiveComparisonMixi
             and action[2] == baseline_attack
         ]
         if len(same_attack_actions) < 2:
+            return baseline
+        receive_preference = self._opening_block_receive_preference(
+            state, player, same_attack_actions, baseline,
+            has_non_king_attack_option=has_non_king_attack_option,
+        )
+        if (receive_preference is None
+                and absolute_rank not in self.STRONG_OPENING_CONTINUATION_ABSOLUTE_RANKS):
             return baseline
 
         # The public exact solver normally begins at six cards.  An opening
@@ -245,22 +250,23 @@ class RuleBasedAgent(AllyRoyalContinuationMixin, GuaranteedReceiveComparisonMixi
                 self.__dict__.pop("EXACT_FORCED_WIN_MAX_HAND", None)
 
         if not proven:
+            if receive_preference is not None:
+                self._track[id(state)]["shallow_eight_card_plan"] = receive_preference[1]
+                return receive_preference
             return baseline
 
         # Safe-thinking priority: guaranteed score, then expected score, then
-        # the best reachable score.  Exact ties retain the established shallow
-        # plan so this rule changes only what the proof can distinguish.
-        baseline_index = {
-            action: 1 if action == baseline_action else 0
-            for action in same_attack_actions
-        }
+        # the best reachable score. Use the wider receiving options on exact
+        # ties before keeping the established shallow plan.
+        preferred_action = receive_preference[0] if receive_preference else None
         minimum, expected, maximum, chosen = max(
             proven,
             key=lambda item: (
                 item[0],
                 item[1],
                 item[2],
-                baseline_index.get(item[3], 0),
+                item[3] == preferred_action,
+                item[3] == baseline_action,
             ),
         )
 
