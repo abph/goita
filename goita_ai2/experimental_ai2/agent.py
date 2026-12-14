@@ -40,13 +40,14 @@ from goita_ai2.experimental_ai2.guaranteed_receive_comparison import GuaranteedR
 from goita_ai2.experimental_ai2.attack_and_block_plan import AttackAndBlockPlanMixin
 from goita_ai2.experimental_ai2.opening_receive_plans import OpeningReceivePlansMixin
 from goita_ai2.experimental_ai2.ally_royal_continuation import AllyRoyalContinuationMixin
+from goita_ai2.experimental_ai2.royal_receive_followup import RoyalReceiveFollowupMixin
 
 
 Action = Tuple[str, Optional[str], Optional[str]]
 MODEL_PATH = Path(__file__).resolve().parent / "data" / "neural_policy.json"
 
 
-class RuleBasedAgent(AllyRoyalContinuationMixin, GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, OpeningReceivePlansMixin, AttackAndBlockPlanMixin, LivePlanReviewMixin, MiddleSignalInferenceMixin, OpeningPairReceiveMixin, LateReceiveMixin, ShiSupportChangeMixin, FinalShiContinuationMixin, PublicResponseInferenceMixin, UpsideSearchMixin,
+class RuleBasedAgent(RoyalReceiveFollowupMixin, AllyRoyalContinuationMixin, GuaranteedReceiveComparisonMixin, PublicReceiveProofMixin, OpeningReceivePlansMixin, AttackAndBlockPlanMixin, LivePlanReviewMixin, MiddleSignalInferenceMixin, OpeningPairReceiveMixin, LateReceiveMixin, ShiSupportChangeMixin, FinalShiContinuationMixin, PublicResponseInferenceMixin, UpsideSearchMixin,
                      PlannedBlockReserveMixin, BeliefEndgameMixin, FirstShiApprovalMixin,
                      ShiBlockReserveMixin, LanceReserveMixin, KyoshaContinuationMixin,
                      ShiOpeningPurposeMixin, CurrentRuleBasedAgent):

@@ -13,7 +13,7 @@ class AllyRoyalContinuationMixin:
     ALLY_ROYAL_CONTINUATION_MIN_SUPPORT = 0.75
     ALLY_ROYAL_CONTINUATION_MIN_ADVANTAGE = 0.10
 
-    def _ally_unanswered_attack_sequences(self, hand, king_used, had_both_kings):
+    def _unanswered_attack_sequences(self, hand, king_used, had_both_kings):
         """Enumerate attack orders, including different legal choices of hidden blocks."""
         if len(hand) == 2:
             # The last attack can always go out once the earlier attacks have gone around.
@@ -29,7 +29,7 @@ class AllyRoyalContinuationMixin:
                 remaining.remove(block)
                 remaining.remove(attack)
                 sequences.update(
-                    (attack, *tail) for tail in self._ally_unanswered_attack_sequences(
+                    (attack, *tail) for tail in self._unanswered_attack_sequences(
                         tuple(remaining), king_used, had_both_kings,
                     )
                 )
@@ -87,7 +87,7 @@ class AllyRoyalContinuationMixin:
                 had_both = sampled.had_both_kings.get(ally, False)
                 key = (hand, had_both)
                 if key not in sequences_by_hand:
-                    sequences_by_hand[key] = self._ally_unanswered_attack_sequences(
+                    sequences_by_hand[key] = self._unanswered_attack_sequences(
                         hand, bool(state.king_block_used), had_both,
                     )
                 safe_pieces = {piece for piece in hand if not any(

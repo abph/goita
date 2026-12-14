@@ -55,5 +55,20 @@ for (const language of ['ja', 'en', 'zh']) {
   })), language, 'attack');
   assert.match(blockPreference, language === 'ja' ? /3回.*しから飛.*5種類から6種類/ :
     language === 'en' ? /3 with either block.*from 5 to 6/ : /3次.*6种.*5种/);
+  const royalFollowup = context.localizeGameLogAttackCandidates(encodeURIComponent(JSON.stringify({
+    royal_receive_followup: {
+      previous_action: ['attack', null, '8'],
+      selected_action: ['attack', null, '1'],
+      royal_unanswered_finish_mass: 0,
+      candidates: [{
+        action: ['attack', null, '1'],
+        enemy_last_shi_cover_mass: 0.394,
+        ally_receive_opportunity_mass: 0.152,
+      }],
+    },
+  })), language, 'attack');
+  assert.match(royalFollowup, /0%.*39%.*15%/);
+  assert.match(royalFollowup, language === 'ja' ? /玉.*し.*相方/ :
+    language === 'en' ? /royal|Gyoku|Jewel|partner/i : /玉.*し.*搭档/);
 }
 console.log('Receive proofs, guaranteed-route comparisons and opening plan logs passed in all three languages');

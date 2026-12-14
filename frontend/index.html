@@ -8022,6 +8022,11 @@ function localizeGameLogAiDetail(detail, language) {
         if(language === "zh") return "保留同样次数只能用王或玉接牌的进攻，并选择能保留更多接牌种类的伏牌。";
         return "王か玉でしか受けられない攻めの回数を保ち、より多くの種類を受けられるように伏せる。";
     }
+    if(detail === "attack_royal_receive_keep_cover") {
+        if(language === "en") return "The royal can go around, but the follow-up to win looks weak. Keep it to receive and look for a way to draw out shi or hand the attack to the partner.";
+        if(language === "zh") return "用王或玉进攻可以轮回，但后续获胜路线较弱。保留它来接牌，并比较消耗对手的し或把进攻交给搭档的机会。";
+        return "王か玉を出せば一巡するが、その後の上がり筋が弱い。受けに残し、敵のしを削る手や相方につなぐ手を選ぶ。";
+    }
     if(detail === "attack_opening_lance_royal_signal") {
         if(language === "en") return "Open with a single lance to signal a possible King pair to the partner. Keep both Kings and shi in reserve, accounting for the risk of a returned lance.";
         if(language === "zh") return "用仅有的一枚香开局，向搭档提示可能同时持有王和玉。保留王、玉与し，并考虑对手用香反攻的风险。";
@@ -8380,6 +8385,20 @@ function localizeGameLogAttackCandidates(payload, language, candidateKind = "att
         snapshot = JSON.parse(decodeURIComponent(String(payload || "")));
     } catch (_error) {
         return "";
+    }
+    if(snapshot?.royal_receive_followup) {
+        const comparison = snapshot.royal_receive_followup;
+        const royal = gameLogCandidatePieceLabel(comparison.previous_action[2], language);
+        const selected = comparison.candidates.find(candidate => candidate.action[2] === comparison.selected_action[2]);
+        if(!selected) return "";
+        const piece = gameLogCandidatePieceLabel(selected.action[2], language);
+        const percent = mass => Math.round(mass * 100);
+        const finish = percent(comparison.royal_unanswered_finish_mass);
+        const exhaust = percent(selected.enemy_last_shi_cover_mass);
+        const handoff = percent(selected.ally_receive_opportunity_mass);
+        if(language === "en") return `In the estimated hands, a fixed finish route after playing ${royal} has at most ${finish}% support. With ${piece}, ${exhaust}% allow drawing out the next opponent's last shi while covering the return, and ${handoff}% leave the partner able to receive if the next opponent cannot.`;
+        if(language === "zh") return `在推测手牌中，打出${royal}后的同一获胜路线最多得到${finish}%的支持。用${piece}进攻时，${exhaust}%可消耗下一位对手的最后一枚し并保留应对手段，${handoff}%是下一位对手无法接牌而搭档可以接牌。`;
+        return `推定手駒を比較すると、${royal}を出した後に同じ攻め順で無応答のまま上がれる配分は最大${finish}%。${piece}で攻めると、次の敵の最後のしを使わせて返しに対応できる配分が${exhaust}%、次の敵が受けられず相方が受けられる配分が${handoff}%。`;
     }
     if(snapshot?.opening_block_receive_preference) {
         const comparison = snapshot.opening_block_receive_preference;
