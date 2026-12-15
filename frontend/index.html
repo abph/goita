@@ -8027,6 +8027,17 @@ function localizeGameLogAiDetail(detail, language) {
         if(language === "zh") return "用王或玉进攻可以轮回，但后续获胜路线较弱。保留它来接牌，并比较消耗对手的し或把进攻交给搭档的机会。";
         return "王か玉を出せば一巡するが、その後の上がり筋が弱い。受けに残し、敵のしを削る手や相方につなぐ手を選ぶ。";
     }
+    if(detail === "ally_shi_lance_route") {
+        if(language === "en") return "Compare passing, receiving and attacking with shi, and receiving and attacking with lance. Include lance repeats and possible recovery after an interception.";
+        if(language === "zh") return "比较跳过、接し后攻し、接し后攻香。兼顾香轮回后的续攻，以及被接牌后的应对。";
+        return "パス・し受けし・し受け香を比較。一巡後の香攻めと、敵に受けられた後の立て直しも評価する。";
+    }
+    if(detail === "ally_shi_lance_route_first" || detail === "ally_shi_lance_route_lap") {
+        const returned = detail.endsWith("_lap");
+        if(language === "en") return returned ? "The lance went around. Continue the planned lance attack." : "Play the attack selected with the shi receive.";
+        if(language === "zh") return returned ? "香轮回后，继续按计划用香进攻。" : "用接し时选定的棋子进攻。";
+        return returned ? "香が一巡したので、予定どおり香攻めを続ける。" : "しを受ける時点で選んだ駒で攻める。";
+    }
     if(detail === "attack_opening_lance_royal_signal") {
         if(language === "en") return "Open with a single lance to signal a possible King pair to the partner. Keep both Kings and shi in reserve, accounting for the risk of a returned lance.";
         if(language === "zh") return "用仅有的一枚香开局，向搭档提示可能同时持有王和玉。保留王、玉与し，并考虑对手用香反攻的风险。";
@@ -8385,6 +8396,21 @@ function localizeGameLogAttackCandidates(payload, language, candidateKind = "att
         snapshot = JSON.parse(decodeURIComponent(String(payload || "")));
     } catch (_error) {
         return "";
+    }
+    if(snapshot?.ally_shi_lance_routes) {
+        const comparison = snapshot.ally_shi_lance_routes;
+        const labels = language === "en" ? ["Pass", "Receive shi, attack shi", "Receive shi, attack lance"]
+            : language === "zh" ? ["跳过", "接し攻し", "接し攻香"] : ["パス", "し受けし", "し受け香"];
+        const scores = comparison.routes.map(({value}, index) => `${labels[index]} ${Math.round(value)}`).join(" / ");
+        const lance = comparison.routes[2];
+        const percent = mass => Math.round(mass * 100);
+        const laps = percent(lance.continued_after_lap);
+        const captured = percent(lance.enemy_interception);
+        const covered = percent(lance.counterattack_covered);
+        const loss = percent(lance.direct_loss);
+        if(language === "en") return `Rollout scores: ${scores}. In the lance line, ${laps}% continue after a lap; ${captured}% are intercepted by an opponent, including ${covered}% with a covered counter and ${loss}% with an immediate loss. These percentages describe the simulated branches.`;
+        if(language === "zh") return `模拟评价：${scores}。香路线中，${laps}%在一巡后续攻；${captured}%被对手接牌，其中${covered}%可应对反攻、${loss}%立即输局。比例均以模拟路线为分母。`;
+        return `推定配牌での評価 ${scores}。し受け香では一巡後の続攻が${laps}%、敵の受けが${captured}%（うち返しに対応できる配分が全体の${covered}%、即負けが全体の${loss}%）。`;
     }
     if(snapshot?.royal_receive_followup) {
         const comparison = snapshot.royal_receive_followup;

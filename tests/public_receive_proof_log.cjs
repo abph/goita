@@ -70,5 +70,18 @@ for (const language of ['ja', 'en', 'zh']) {
   assert.match(royalFollowup, /0%.*39%.*15%/);
   assert.match(royalFollowup, language === 'ja' ? /玉.*し.*相方/ :
     language === 'en' ? /royal|Gyoku|Jewel|partner/i : /玉.*し.*搭档/);
+  const shiLance = context.localizeGameLogAttackCandidates(encodeURIComponent(JSON.stringify({
+    ally_shi_lance_routes: {
+      routes: [
+        {value: -90},
+        {value: -85},
+        {value: -45, continued_after_lap: 0.54, enemy_interception: 0.84,
+          counterattack_covered: 0.19, direct_loss: 0.08},
+      ],
+    },
+  })), language, 'receive');
+  assert.match(shiLance, /-90.*-85.*-45.*54%.*84%.*19%.*8%/);
+  assert.match(shiLance, language === 'ja' ? /パス.*し受けし.*し受け香/ :
+    language === 'en' ? /Pass.*attack shi.*attack lance/ : /跳过.*接し攻し.*接し攻香/);
 }
 console.log('Receive proofs, guaranteed-route comparisons and opening plan logs passed in all three languages');
