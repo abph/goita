@@ -916,6 +916,7 @@
     "AIの選択": "AI Selection",
     "強化中AI": "AI in Development",
     "強化中AI2": "AI in Development 2",
+    "ニューラル": "Neural",
     "中級者（中3）": "Intermediate (Middle 3)",
     "中級者（中2）": "Intermediate (Middle 2)",
     "中級者（中）": "Intermediate (Middle)",

@@ -7008,6 +7008,7 @@
           <select id="setAiProfile" style="width:100%; padding:8px; box-sizing:border-box; font-size:16px;">
             <option value="current">強化中AI</option>
             <option value="experimental_ai2">強化中AI2</option>
+            <option value="neural">ニューラル</option>
             <option value="intermediate_middle3" selected>中級者（中3）</option>
             <option value="intermediate_middle2">中級者（中2）</option>
             <option value="intermediate_middle">中級者（中）</option>
@@ -7684,8 +7685,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261211social"></script>
-<script src="/static/i18n.js?v=20261211social"></script>
+<script src="/static/i18n-en.js?v=20261215neural"></script>
+<script src="/static/i18n.js?v=20261215neural"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -7829,6 +7830,7 @@ const GAME_LOG_AI_REASON_LABELS = Object.freeze({
         response_dictionary: "事前に用意した応答計画",
         neural_primary: "学習した1222の判断を優先",
         neural_tiebreak: "現AIの僅差候補を学習結果で比較",
+        neural_only: "ニューラルモデルが合法手から選択",
         forced_king_third: "相手に王・玉を使わせる3枚目の攻め",
         king_order: "王・玉を使う順番の調整",
         safe_nonking_third: "王・玉を温存する安全な3枚目の攻め",
@@ -7850,6 +7852,7 @@ const GAME_LOG_AI_REASON_LABELS = Object.freeze({
         response_dictionary: "预先准备的应对计划",
         neural_primary: "优先采用学习到的1222判断",
         neural_tiebreak: "用学习结果比较当前AI的接近候选",
+        neural_only: "神经网络模型从合法着法中选择",
         forced_king_third: "第三次进攻迫使对手使用王或玉",
         king_order: "调整王与玉的使用顺序",
         safe_nonking_third: "保留王或玉的安全第三次进攻",
@@ -7871,6 +7874,7 @@ const GAME_LOG_AI_REASON_LABELS = Object.freeze({
         response_dictionary: "Precomputed response plan",
         neural_primary: "Prioritize the learned 1222 decision",
         neural_tiebreak: "Use the learned policy to break a close Current AI tie",
+        neural_only: "The neural model selected from legal moves",
         forced_king_third: "Third attack intended to force a King",
         king_order: "Adjust the King play order",
         safe_nonking_third: "Safe third attack that preserves the King",
@@ -12894,6 +12898,7 @@ function populateAiProfileSelect(profiles, selected) {
     const fallback = {
         current: "強化中AI",
         experimental_ai2: "強化中AI2",
+        neural: "ニューラル",
         intermediate_middle3: "中級者（中3）",
         intermediate_middle2: "中級者（中2）",
         intermediate_middle: "中級者（中）",

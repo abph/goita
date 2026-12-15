@@ -12,6 +12,7 @@ from goita_ai2.rule_based_intermediate_middle import RuleBasedAgent as Intermedi
 from goita_ai2.rule_based_intermediate_middle2 import RuleBasedAgent as IntermediateMiddle2RuleBasedAgent
 from goita_ai2.rule_based_intermediate_middle3 import RuleBasedAgent as IntermediateMiddle3RuleBasedAgent
 from goita_ai2.experimental_ai2 import RuleBasedAgent as ExperimentalAI2RuleBasedAgent
+from goita_ai2.neural_agent import NeuralAgent
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,11 +111,12 @@ def test_public_eight_card_receive_proof_is_exported_without_attack_alternatives
     assert json.loads(urllib.parse.unquote(payload)) == snapshot
 
 
-def test_seven_ai_profiles_are_available() -> None:
+def test_ai_profiles_are_available() -> None:
     assert app_module.DEFAULT_AI_PROFILE == "intermediate_middle3"
     assert set(app_module.AI_PROFILES) == {
         "current",
         "experimental_ai2",
+        "neural",
         "intermediate_middle3",
         "intermediate_middle2",
         "intermediate_middle",
@@ -123,6 +125,7 @@ def test_seven_ai_profiles_are_available() -> None:
     }
     assert app_module.AI_PROFILES["current"]["class"] is CurrentRuleBasedAgent
     assert app_module.AI_PROFILES["experimental_ai2"]["class"] is ExperimentalAI2RuleBasedAgent
+    assert app_module.AI_PROFILES["neural"]["class"] is NeuralAgent
     assert app_module.AI_PROFILES["intermediate_middle3"]["class"] is IntermediateMiddle3RuleBasedAgent
     assert app_module.AI_PROFILES["intermediate_middle2"]["class"] is IntermediateMiddle2RuleBasedAgent
     assert app_module.AI_PROFILES["intermediate_middle"]["class"] is IntermediateMiddleRuleBasedAgent
@@ -205,6 +208,7 @@ def test_settings_fallback_contains_all_profiles() -> None:
     en = (ROOT / "frontend" / "i18n-en.js").read_text(encoding="utf-8")
     assert '<option value="current">強化中AI</option>' in html
     assert '<option value="experimental_ai2">強化中AI2</option>' in html
+    assert '<option value="neural">ニューラル</option>' in html
     assert '<option value="intermediate_middle3" selected>中級者（中3）</option>' in html
     assert '<option value="intermediate_middle2">中級者（中2）</option>' in html
     assert '<option value="intermediate_middle">中級者（中）</option>' in html
@@ -215,10 +219,12 @@ def test_settings_fallback_contains_all_profiles() -> None:
     assert '"中級者（中2）": "中级（中阶2）"' in zh
     assert '"中級者（中3）": "中级（中阶3）"' in zh
     assert '"強化中AI2": "强化中AI2"' in zh
+    assert '"ニューラル": "神经网络"' in zh
     assert '"中級者（中）": "Intermediate (Middle)"' in en
     assert '"中級者（中2）": "Intermediate (Middle 2)"' in en
     assert '"中級者（中3）": "Intermediate (Middle 3)"' in en
     assert '"強化中AI2": "AI in Development 2"' in en
+    assert '"ニューラル": "Neural"' in en
 
 
 def test_private_room_management_includes_middle3_choice() -> None:
@@ -391,7 +397,7 @@ def test_neural_tiebreak_log_distinguishes_global_first_choice() -> None:
 
 
 if __name__ == "__main__":
-    test_seven_ai_profiles_are_available()
+    test_ai_profiles_are_available()
     test_profile_defaults_use_middle3_and_keep_development_surfaces_on_ai2()
     test_intermediate_lower_profile_creates_frozen_agents()
     test_intermediate_middle_profile_is_isolated_from_current_ai()

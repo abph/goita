@@ -41,6 +41,7 @@ from goita_ai2.rule_based_intermediate_middle import RuleBasedAgent as Intermedi
 from goita_ai2.rule_based_intermediate_middle2 import RuleBasedAgent as IntermediateMiddle2RuleBasedAgent
 from goita_ai2.rule_based_intermediate_middle3 import RuleBasedAgent as IntermediateMiddle3RuleBasedAgent
 from goita_ai2.experimental_ai2 import RuleBasedAgent as ExperimentalAI2RuleBasedAgent
+from goita_ai2.neural_agent import NeuralAgent
 from goita_ai2.simulate import _notify_public
 from goita_ai2.utils import create_random_hands
 from goita_ai2.current_ai.telemetry import (
@@ -349,6 +350,7 @@ DEFAULT_AI_PROFILE = "intermediate_middle3"
 AI_PROFILES: Dict[str, Dict[str, Any]] = {
     "current": {"label": "強化中AI", "class": RuleBasedAgent},
     "experimental_ai2": {"label": "強化中AI2", "class": ExperimentalAI2RuleBasedAgent},
+    "neural": {"label": "ニューラル", "class": NeuralAgent},
     "intermediate_middle3": {"label": "中級者（中3）", "class": IntermediateMiddle3RuleBasedAgent},
     "intermediate_middle2": {"label": "中級者（中2）", "class": IntermediateMiddle2RuleBasedAgent},
     "intermediate_middle": {"label": "中級者（中）", "class": IntermediateMiddleRuleBasedAgent},
@@ -1653,19 +1655,19 @@ def _create_agents(ai_profile: Optional[str]) -> Dict[str, Any]:
     return agents
 
 
-def _remember_ai2_dealt_hand(game, seat: str, agent) -> None:
-    if isinstance(agent, ExperimentalAI2RuleBasedAgent):
+def _remember_ai_dealt_hand(game, seat: str, agent) -> None:
+    if isinstance(agent, (ExperimentalAI2RuleBasedAgent, NeuralAgent)):
         hand = game.get("init_hands", {}).get(seat)
         if hand is not None and len(hand) == 8:
             agent.remember_dealt_hand(game["state"], hand)
 
 
 def _notify_game_public_action(game, player, action) -> None:
-    """Seed each AI2 seat from the deal before post-move tracking starts."""
+    """Seed agents from the deal before post-move tracking starts."""
     agents = game["agents"]
     state = game["state"]
     for seat, agent in agents.items():
-        _remember_ai2_dealt_hand(game, seat, agent)
+        _remember_ai_dealt_hand(game, seat, agent)
     _notify_public(agents, state, player, action)
     _notify_public(game.get("beginner_support_agents", {}), state, player, action)
 
@@ -6368,7 +6370,7 @@ def _apply_agent_turn(
 
     kifu_timing.begin(game)
     agent = agents[player]
-    _remember_ai2_dealt_hand(game, player, agent)
+    _remember_ai_dealt_hand(game, player, agent)
     if isinstance(agent, ExperimentalAI2RuleBasedAgent):
         agent.final_shi_risk = bool(game.get("debug_final_shi_risk", False))
     current_ai = _normalize_ai_profile(game.get("ai_profile")) in {
