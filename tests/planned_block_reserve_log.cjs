@@ -23,4 +23,8 @@ for (const language of ['ja', 'en', 'zh']) {
 assert.match(context.localizeGameLogAiDetail(detail, 'ja'), /馬を伏せて馬.*残り1回.*1枚.*4種類.*一巡.*条件付き.*確定上がりではない/);
 assert.match(context.localizeGameLogAiDetail(detail, 'en'), /projected.*assuming.*conditional.*not a forced-win proof/);
 assert.match(context.localizeGameLogAiDetail(detail, 'zh'), /假设.*有条件.*并非必胜证明/);
+for (const [language, expected] of [['ja', /必要な強い攻め.*受けられる駒/],
+  ['en', /strong attacks.*ways to receive/], ['zh', /强力进攻.*更多种牌/]]) {
+  assert.match(context.localizeGameLogAiDetail('attack_later_block_receive_preference', language), expected);
+}
 console.log('Planned block reserve log descriptions passed');

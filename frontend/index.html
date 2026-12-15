@@ -8022,6 +8022,11 @@ function localizeGameLogAiDetail(detail, language) {
         if(language === "zh") return "保留同样次数只能用王或玉接牌的进攻，并选择能保留更多接牌种类的伏牌。";
         return "王か玉でしか受けられない攻めの回数を保ち、より多くの種類を受けられるように伏せる。";
     }
+    if(detail === "attack_later_block_receive_preference") {
+        if(language === "en") return "Keep the strong attacks needed before going out. Hide a spare attack piece to leave more ways to receive.";
+        if(language === "zh") return "保留上牌前所需的强力进攻，伏下多余的进攻用棋以便接更多种牌。";
+        return "上がりまでに必要な強い攻めを残し、余った攻め駒を伏せて受けられる駒の種類を増やす。";
+    }
     if(detail === "attack_royal_receive_keep_cover") {
         if(language === "en") return "The royal can go around, but the follow-up to win looks weak. Keep it to receive and look for a way to draw out shi or hand the attack to the partner.";
         if(language === "zh") return "用王或玉进攻可以轮回，但后续获胜路线较弱。保留它来接牌，并比较消耗对手的し或把进攻交给搭档的机会。";
@@ -8425,6 +8430,25 @@ function localizeGameLogAttackCandidates(payload, language, candidateKind = "att
         if(language === "en") return `In the estimated hands, a fixed finish route after playing ${royal} has at most ${finish}% support. With ${piece}, ${exhaust}% allow drawing out the next opponent's last shi while covering the return, and ${handoff}% leave the partner able to receive if the next opponent cannot.`;
         if(language === "zh") return `在推测手牌中，打出${royal}后的同一获胜路线最多得到${finish}%的支持。用${piece}进攻时，${exhaust}%可消耗下一位对手的最后一枚し并保留应对手段，${handoff}%是下一位对手无法接牌而搭档可以接牌。`;
         return `推定手駒を比較すると、${royal}を出した後に同じ攻め順で無応答のまま上がれる配分は最大${finish}%。${piece}で攻めると、次の敵の最後のしを使わせて返しに対応できる配分が${exhaust}%、次の敵が受けられず相方が受けられる配分が${handoff}%。`;
+    }
+    if(snapshot?.later_block_receive_preference) {
+        const comparison = snapshot.later_block_receive_preference;
+        const piece = code => gameLogCandidatePieceLabel(code, language);
+        const before = piece(comparison.previous_action[1]);
+        const after = piece(comparison.selected_action[1]);
+        const attack = piece(comparison.selected_action[2]);
+        const width = comparison.receive_width;
+        const previousWidth = comparison.previous_receive_width;
+        if(language === "en") {
+            const remaining = comparison.strong_followups.map(piece).join(" or ");
+            return `Attack ${comparison.attack_number} still uses ${attack}. Hiding ${after} instead of ${before} increases receiving coverage from ${previousWidth} to ${width} types.${remaining ? ` A strong setup attack remains with ${remaining}.` : ""}`;
+        }
+        if(language === "zh") {
+            const remaining = comparison.strong_followups.map(piece).join("或");
+            return `第${comparison.attack_number}次依然用${attack}进攻。伏牌从${before}改为${after}，可接的棋种从${previousWidth}种增至${width}种。${remaining ? `下次还能用${remaining}继续强攻。` : ""}`;
+        }
+        const remaining = comparison.strong_followups.map(piece).join("・");
+        return `${comparison.attack_number}回目は${attack}で攻める。伏せ駒を${before}から${after}に変えると、受けられる駒が${previousWidth}種類から${width}種類に増える。${remaining ? `次の強い攻めには${remaining}を使える。` : ""}`;
     }
     if(snapshot?.opening_block_receive_preference) {
         const comparison = snapshot.opening_block_receive_preference;

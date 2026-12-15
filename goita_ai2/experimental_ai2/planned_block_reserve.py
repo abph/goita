@@ -1,9 +1,119 @@
-"""Preserve receivers when a planned repeat attack has a redundant copy."""
+"""Preserve receivers when the remaining attack plan can spare a piece."""
 from __future__ import annotations
+
+import copy
+from collections import Counter
 
 
 class PlannedBlockReserveMixin:
     PLANNED_BLOCK_RESERVE_ENABLED = True
+
+    def _later_block_review_position(self, state, player, tracker):
+        return (
+            self.PLANNED_BLOCK_RESERVE_ENABLED
+            and not self.final_shi_risk
+            and state.phase == "attack" and state.turn == player
+            and state.attacker == player and state.current_attack is not None
+            and len(state.hands[player]) in (4, 6)
+            and max(int(tracker.get("my_attack_count", 0)),
+                    len(tracker.get("my_attack_history", ()))) >= 1
+        )
+
+    @staticmethod
+    def _reserved_attack_strength(counts, pool, piece):
+        # A publicly exhausted matching piece gives the stronger attack.
+        # A repeat with one matching piece outside can still exhaust it.
+        if piece not in ("2", "3", "4", "5", "6", "7") or not counts[piece]:
+            return 0
+        if pool[piece] == 0:
+            return 2
+        return int(pool[piece] == 1 and counts[piece] >= 2)
+
+    def _later_block_receive_preference(self, state, player, original, actions, tracker):
+        kind, original_block, attack = original
+        if kind != "attack_after_block":
+            return None
+        pool = self._public_unknown_piece_pool(state, player, tracker)
+        if pool is None:
+            return None
+        hand = state.hands[player]
+        counts = Counter(hand)
+        original_remaining = self._branched_remove_action(hand, original)
+        original_width = self._branched_receive_width(original_remaining)
+        # With six cards we still need one setup attack after this one.
+        # With four cards the only following attack is the finish.
+        needs_next_attack = len(hand) == 6
+
+        def next_attacks(remaining):
+            cards = Counter(remaining)
+            return {
+                piece: self._reserved_attack_strength(cards, pool, piece)
+                for piece in sorted(cards)
+            }
+
+        original_strength = max(next_attacks(original_remaining).values(), default=0)
+        if needs_next_attack:
+            if not original_strength:
+                return None
+        elif not self._reserved_attack_strength(counts, pool, attack):
+            return None
+
+        # Preserve the copy signalled to an ally who has yet to respond.
+        unconfirmed = self._unconfirmed_first_attack_piece_for_next_action(state, player)
+        scores = {tuple(row["action"]): row["score"] for row in self.last_attack_candidate_scores}
+        candidates = []
+        for action in actions:
+            action_kind, block, same_attack = action
+            if (action_kind != kind or same_attack != attack or block == original_block
+                    or block == unconfirmed or not self._reserved_attack_strength(counts, pool, block)):
+                continue
+            remaining = self._branched_remove_action(hand, action)
+            width = self._branched_receive_width(remaining)
+            if width <= original_width:
+                continue
+            followups = next_attacks(remaining)
+            strength = max(followups.values(), default=0)
+            if needs_next_attack and strength < original_strength:
+                continue
+            candidates.append((
+                (width, strength, scores.get(action, 0.0), block),
+                action,
+                [piece for piece, value in followups.items() if value and value == strength],
+            ))
+        if not candidates:
+            return None
+        (width, _, _, _), selected, followups = max(candidates, key=lambda row: row[0])
+        return {
+            "previous_action": original,
+            "selected_action": selected,
+            "attack_number": max(int(tracker.get("my_attack_count", 0)),
+                                 len(tracker.get("my_attack_history", ()))) + 1,
+            "required_future_attacks": int(needs_next_attack),
+            "strong_followups": followups if needs_next_attack else [],
+            "receive_width": int(width),
+            "previous_receive_width": int(original_width),
+        }
+
+    def _exact_forced_win_plans(self, state, player, actions, *, has_non_king_attack_option):
+        plans = super()._exact_forced_win_plans(
+            state, player, actions, has_non_king_attack_option=has_non_king_attack_option,
+        )
+        tracker = self._track.get(id(state), {})
+        if len(plans) < 2 or not self._later_block_review_position(state, player, tracker):
+            return plans
+        best, score = max(plans, key=lambda item: self._forced_win_plan_preference_key(*item))
+        # Change the block of the best exact line only on an exact tie in
+        # the win-score comparison. Keep the proof for the selected line.
+        best_key = self._forced_win_plan_preference_key(best, score)[:-1]
+        tied = {plan.action: plan for plan, value in plans
+                if plan.action[2] == best.action[2]
+                and self._forced_win_plan_preference_key(plan, value)[:-1] == best_key}
+        review = self._later_block_receive_preference(state, player, best.action, tied, tracker)
+        if review is None:
+            return plans
+        replacement = tied[review["selected_action"]]
+        self.last_later_block_receive_preference = dict(review, guaranteed_score=best.minimum_score)
+        return [(replacement, score), *(row for row in plans if row[0] != replacement)]
 
     def _unconfirmed_first_attack_piece_for_next_action(self, state, player=None):
         piece = super()._unconfirmed_first_attack_piece_for_next_action(state, player)
@@ -158,6 +268,9 @@ class PlannedBlockReserveMixin:
 
     def _select_rule_based_action(self, state, player, actions):
         self.last_planned_block_reserve = None
+        self.last_later_block_receive_preference = None
+        tracker = self._track.get(id(state), {})
+        before = copy.deepcopy(tracker) if self._later_block_review_position(state, player, tracker) else None
         chosen = super()._select_rule_based_action(state, player, actions)
         review = self.last_planned_block_reserve
         if (review is not None and tuple(review["selected_action"]) == chosen
@@ -165,6 +278,26 @@ class PlannedBlockReserveMixin:
             self._set_score_fallback_detail(
                 f"plan_block_surplus_{chosen[2]}_reserve_{review['remaining_attack_copies']}"
                 f"_needed_{review['required_future_attacks']}_width_{int(review['receive_width'])}")
+            if not self.final_shi_risk:
+                self._set_decision_reason("attack_intent")
+        if before is None or self.last_decision_reason not in ("score_fallback", "branched_plan"):
+            return chosen
+        active = self._active_branched_attack_plan(state)
+        if (active is not None and active.plan.evaluation.guaranteed_win
+                or self._rule_search_authority(self.last_decision_reason, self.last_score_fallback_detail)
+                == "proven"):
+            return chosen
+        preference = self._later_block_receive_preference(state, player, chosen, actions, before)
+        if preference is not None:
+            # The old graph reserves the old block and cannot be continued
+            # with a different hand. Replan on the next public action.
+            self._track[id(state)] = before
+            self._invalidate_branched_attack_plan(state, "later_block_receive_preference")
+            chosen = preference["selected_action"]
+            self._commit_neural_tiebreak_action(state, player, chosen)
+            self.last_later_block_receive_preference = preference
+            self._set_decision_reason("attack_intent")
+            self._set_score_fallback_detail("attack_later_block_receive_preference")
         return chosen
 
     def _finalize_attack_candidate_snapshot(self, actions, chosen):
@@ -173,3 +306,8 @@ class PlannedBlockReserveMixin:
         if (self.last_score_fallback_detail.startswith("plan_block_surplus_")
                 and review is not None and tuple(review["selected_action"]) == chosen):
             self.last_attack_candidate_snapshot["planned_block_reserve"] = dict(review)
+        preference = getattr(self, "last_later_block_receive_preference", None)
+        if (preference is not None and preference["selected_action"] == chosen
+                and (self.last_score_fallback_detail == "attack_later_block_receive_preference"
+                     or self.last_decision_reason == "tsume" and "guaranteed_score" in preference)):
+            self.last_attack_candidate_snapshot["later_block_receive_preference"] = preference
