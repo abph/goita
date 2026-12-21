@@ -133,3 +133,86 @@ def test_risk_profile_does_not_apply_the_safe_receiving_preference():
     state, agent = position(risk=True)
     agent.select_action(state, "A", state.legal_actions("A"))
     assert "later_block_receive_preference" not in agent.last_attack_candidate_snapshot
+
+
+def second_rook_position(*, search=False, risk=False):
+    agent = RuleBasedAgent()
+    agent.TIME_SEARCH_ENABLED = search
+    agent.TIME_SEARCH_MAX_SECONDS = 1
+    agent.TIME_SEARCH_BACKGROUND_ENABLED = False
+    agent.final_shi_risk = risk
+    state = replay({
+        "initial_hands": {
+            seat: list(hand) for seat, hand in {
+                "A": "11114568", "B": "12334556", "C": "11122357", "D": "29713414",
+            }.items()
+        },
+        "dealer": "D", "player": "D",
+        "history": [{"player": seat, "action": action} for seat, action in lap("D", "1", "4")],
+    }, agent)
+    return state, agent
+
+
+@pytest.mark.parametrize("search", [False, True])
+def test_horse_block_keeps_both_shi_and_lance_for_the_rook_plan(search):
+    state, agent = second_rook_position(search=search)
+    chosen = agent.select_action(state, "D", state.legal_actions("D"))
+    assert chosen == ("attack_after_block", "3", "7")
+    assert agent.last_score_fallback_detail == "attack_same_order_keep_last_receiver"
+    review = agent.last_attack_candidate_snapshot["later_block_receive_preference"]
+    assert review["planned_followup"] == "4"
+    assert review["preserved_receiver"] in ("1", "2")
+    assert (review["previous_receive_width"], review["receive_width"]) == (8, 9)
+    assert agent._track[id(state)]["my_attack_count"] == 2
+
+    # Replay the recorded responses with only the second block changed.
+    for seat, action in [
+        ("D", chosen), ("A", PASS), ("B", PASS),
+        ("C", ("receive", "7", None)), ("C", ("attack", None, "2")),
+        ("D", ("receive", "2", None)), ("D", ("attack", None, "4")),
+        ("A", ("receive", "4", None)), ("A", ("attack", None, "1")),
+        ("B", PASS), ("C", PASS),
+        ("D", ("receive", "1", None)), ("D", ("attack", None, "9")),
+    ]:
+        apply_action(state, seat, action, agent)
+    assert state.finished and state.team_score["BD"] == 50
+
+
+@pytest.mark.parametrize("receiver", ["1", "2"])
+def test_last_receiver_review_does_not_spend_the_planned_silver(receiver):
+    state, agent = second_rook_position()
+    tracker = agent._track[id(state)]
+    review = agent._same_order_last_receiver_preference(
+        state, "D", ("attack_after_block", receiver, "7"), state.legal_actions("D"), tracker, None,
+    )
+    assert review["selected_action"] == ("attack_after_block", "3", "7")
+
+
+def test_last_receiver_review_preserves_the_finish_ceiling():
+    state, agent = position("11445779", lap("A", "1", "4"))
+    tracker = agent._track[id(state)]
+    tracker["special_attack_plan"] = {"sequence": ["4", "5", "4"]}
+    original = ("attack_after_block", "1", "5")
+    rook_block = ("attack_after_block", "7", "5")
+    assert rook_block in state.legal_actions("A")
+    assert agent._same_order_last_receiver_preference(
+        state, "A", original, [rook_block], tracker, "4",
+    ) is None  # Giving up the rook would cap the full-lap finish at 50 instead of 80.
+
+
+def test_last_receiver_can_be_kept_without_a_royal_when_a_copy_is_spare():
+    state, agent = position("11334574", lap("A", "1", "4"))
+    tracker = agent._track[id(state)]
+    tracker["special_attack_plan"] = {"sequence": ["4", "5", "4"]}
+    original = ("attack_after_block", "1", "5")
+    review = agent._same_order_last_receiver_preference(
+        state, "A", original, state.legal_actions("A"), tracker, "4",
+    )
+    assert review["selected_action"] == ("attack_after_block", "3", "5")
+    assert review["planned_followup"] == "4"
+
+
+def test_risk_style_keeps_its_own_block_choice_with_a_royal():
+    state, agent = second_rook_position(risk=True)
+    agent.select_action(state, "D", state.legal_actions("D"))
+    assert "later_block_receive_preference" not in agent.last_attack_candidate_snapshot

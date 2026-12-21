@@ -65,6 +65,17 @@ for (const language of ['ja', 'en', 'zh']) {
   })), language, 'attack');
   assert.match(laterBlock, language === 'ja' ? /2回目.*角.*しから飛.*3種類から4種類.*次の強い攻めには飛/ :
     language === 'en' ? /Attack 2.*from 3 to 4.*strong setup attack/ : /第2次.*伏牌从し改为飞.*3种增至4种.*继续强攻/);
+  const lastReceiver = context.localizeGameLogAttackCandidates(encodeURIComponent(JSON.stringify({
+    later_block_receive_preference: {
+      previous_action: ['attack_after_block', '1', '7'],
+      selected_action: ['attack_after_block', '3', '7'],
+      attack_number: 2, receive_width: 9, previous_receive_width: 8,
+      preserved_receiver: '1', planned_followup: '4',
+    },
+  })), language, 'attack');
+  assert.match(lastReceiver, language === 'ja' ? /飛で攻める.*馬.*最後のし.*8種類から9種類.*一巡.*銀/ :
+    language === 'en' ? /Attack with.*last .*8 to 9.*goes around.*next/ :
+      /用飞进攻.*伏下馬.*最后一枚し.*8种增至9种.*用银继续进攻/);
   const royalFollowup = context.localizeGameLogAttackCandidates(encodeURIComponent(JSON.stringify({
     royal_receive_followup: {
       previous_action: ['attack', null, '8'],

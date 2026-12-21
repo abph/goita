@@ -35,3 +35,22 @@ cases:
       tests:
         - tests/test_planned_block_reserve.py
         - tests/planned_block_reserve_log.cjs
+  - id: PLAN-BLOCK-002
+    status: confirmed
+    scope: 強化中AI2（安全思考）
+    title: 攻め順を保てるなら最後のしや香を受けに残す
+    source_report: goita_ai_review_20261221154821_round1_D_turn5.json
+    conditions:
+      - 2回目以降の攻めで、今の候補だと最後のしまたは香を伏せる
+      - 代わりに伏せる駒の種類を、残る同種駒や王・玉で受けられる
+      - 現在の攻め駒と一巡した場合の攻め順を保ち、上がり得点の見込みを下げずに受けの種類を増やせる
+    required:
+      - 確定上がりと確定得点を優先する
+      - 相方が初手に未反応の場合に残す駒や、計画が明示的に指定する伏せ駒も保護する
+      - 伏せ駒を変更した理由と残した受け駒、残る攻め順を説明ログに記録する
+    regression:
+      player: D
+      preferred: 馬を伏せて飛で攻める
+      tests:
+        - tests/test_later_block_receive_preference.py
+        - tests/public_receive_proof_log.cjs

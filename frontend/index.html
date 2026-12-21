@@ -8040,6 +8040,11 @@ function localizeGameLogAiDetail(detail, language) {
         if(language === "zh") return "保留上牌前所需的强力进攻，伏下多余的进攻用棋以便接更多种牌。";
         return "上がりまでに必要な強い攻めを残し、余った攻め駒を伏せて受けられる駒の種類を増やす。";
     }
+    if(detail === "attack_same_order_keep_last_receiver") {
+        if(language === "en") return "Keep the attack order and save the last shi or lance for receiving.";
+        if(language === "zh") return "保留进攻顺序，并留下最后一枚し或香用于接棋。";
+        return "攻め順を保ちながら、最後のしや香を受けに残す。";
+    }
     if(detail === "attack_royal_receive_keep_cover") {
         if(language === "en") return "The royal can go around, but the follow-up to win looks weak. Keep it to receive and look for a way to draw out shi or hand the attack to the partner.";
         if(language === "zh") return "用王或玉进攻可以轮回，但后续获胜路线较弱。保留它来接牌，并比较消耗对手的し或把进攻交给搭档的机会。";
@@ -8478,6 +8483,13 @@ function localizeGameLogAttackCandidates(payload, language, candidateKind = "att
         const attack = piece(comparison.selected_action[2]);
         const width = comparison.receive_width;
         const previousWidth = comparison.previous_receive_width;
+        if(comparison.preserved_receiver) {
+            const receiver = piece(comparison.preserved_receiver);
+            const followup = comparison.planned_followup ? piece(comparison.planned_followup) : "";
+            if(language === "en") return `Attack with ${attack}. Hide ${after} to keep the last ${receiver} for receiving (${previousWidth} to ${width} types).${followup ? ` If the attack goes around, the plan still uses ${followup} next.` : ""}`;
+            if(language === "zh") return `用${attack}进攻。伏下${after}以留下最后一枚${receiver}用于接棋（从${previousWidth}种增至${width}种）。${followup ? `如果无人接棋，仍计划用${followup}继续进攻。` : ""}`;
+            return `${attack}で攻める。伏せを${after}に替えて最後の${receiver}を受けに残す（${previousWidth}種類から${width}種類）。${followup ? `一巡した場合は、次に${followup}で攻める計画も残る。` : ""}`;
+        }
         if(language === "en") {
             const remaining = comparison.strong_followups.map(piece).join(" or ");
             return `Attack ${comparison.attack_number} still uses ${attack}. Hiding ${after} instead of ${before} increases receiving coverage from ${previousWidth} to ${width} types.${remaining ? ` A strong setup attack remains with ${remaining}.` : ""}`;

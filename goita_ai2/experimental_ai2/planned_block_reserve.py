@@ -4,6 +4,8 @@ from __future__ import annotations
 import copy
 from collections import Counter
 
+from goita_ai2.current_ai.branched_attack_plan import PublicPlanEventKind
+
 
 class PlannedBlockReserveMixin:
     PLANNED_BLOCK_RESERVE_ENABLED = True
@@ -90,6 +92,81 @@ class PlannedBlockReserveMixin:
                                  len(tracker.get("my_attack_history", ()))) + 1,
             "required_future_attacks": int(needs_next_attack),
             "strong_followups": followups if needs_next_attack else [],
+            "receive_width": int(width),
+            "previous_receive_width": int(original_width),
+        }
+
+    def _same_order_last_receiver_preference(self, state, player, original, actions, tracker, unconfirmed):
+        kind, last_receiver, attack = original
+        if kind != "attack_after_block" or last_receiver not in ("1", "2"):
+            return None
+        hand = state.hands[player]
+        original_remaining = self._branched_remove_action(hand, original)
+        if original_remaining is None or last_receiver in original_remaining:
+            return None
+
+        attack_number = max(int(tracker.get("my_attack_count", 0)),
+                            len(tracker.get("my_attack_history", ()))) + 1
+        live_tracker = self._track[id(state)]
+        fixed_plan = live_tracker.get("special_attack_plan") or {}
+        sequence = tuple(fixed_plan.get("sequence", ()))
+        history = tuple(tracker.get("my_attack_history", ()))
+        uses_fixed_plan = (not fixed_plan.get("cancelled")
+                           and sequence[:attack_number] == (*history, attack))
+        blocks = fixed_plan.get("block_sequence") or ()
+        if uses_fixed_plan and any(blocks[attack_number - 1:]):
+            # An explicit requirement on a remaining block is part of the plan.
+            return None
+
+        followup = None
+        if len(original_remaining) == 4:
+            active = self._active_branched_attack_plan(state)
+            if active is not None and active.current_node.action == original:
+                lap = next((branch for branch in active.current_node.branches
+                            if branch.condition.kind == PublicPlanEventKind.LAP_COMPLETED), None)
+                if lap is not None:
+                    next_action = active.plan.node(lap.target_node_id).action
+                    if next_action is not None:
+                        followup = next_action[2]
+            if followup is None and uses_fixed_plan and len(sequence) > attack_number:
+                followup = sequence[attack_number]
+            if followup is None or followup not in original_remaining:
+                return None
+
+        original_width = self._branched_receive_width(original_remaining)
+
+        def finish_ceiling(remaining):
+            available = list(remaining)
+            if followup is not None:
+                available.remove(followup)
+            return self._best_pair_finish_score_from_hand(available)
+
+        original_ceiling = finish_ceiling(original_remaining)
+        scores = {tuple(row["action"]): row["score"] for row in self.last_attack_candidate_scores}
+        candidates = []
+        for action in actions:
+            action_kind, block, same_attack = action
+            if (action_kind != kind or same_attack != attack
+                    or block not in ("3", "4", "5", "6", "7") or block == unconfirmed):
+                continue
+            remaining = self._branched_remove_action(hand, action)
+            if remaining is None or (followup is not None and followup not in remaining):
+                continue
+            # Coverage only grows if the folded piece can still be received,
+            # either with another copy or with a royal that stays in hand.
+            width = self._branched_receive_width(remaining)
+            ceiling = finish_ceiling(remaining)
+            if width > original_width and ceiling >= original_ceiling:
+                candidates.append((width, ceiling, scores.get(action, 0.0), action))
+        if not candidates:
+            return None
+        width, _, _, selected = max(candidates)
+        return {
+            "previous_action": original,
+            "selected_action": selected,
+            "attack_number": attack_number,
+            "preserved_receiver": last_receiver,
+            "planned_followup": followup,
             "receive_width": int(width),
             "previous_receive_width": int(original_width),
         }
@@ -271,6 +348,10 @@ class PlannedBlockReserveMixin:
         self.last_later_block_receive_preference = None
         tracker = self._track.get(id(state), {})
         before = copy.deepcopy(tracker) if self._later_block_review_position(state, player, tracker) else None
+        unconfirmed = (
+            self._unconfirmed_first_attack_piece_for_next_action(state, player)
+            if before is not None else None
+        )
         chosen = super()._select_rule_based_action(state, player, actions)
         review = self.last_planned_block_reserve
         if (review is not None and tuple(review["selected_action"]) == chosen
@@ -287,8 +368,12 @@ class PlannedBlockReserveMixin:
                 or self._rule_search_authority(self.last_decision_reason, self.last_score_fallback_detail)
                 == "proven"):
             return chosen
-        preference = self._later_block_receive_preference(state, player, chosen, actions, before)
-        if preference is not None:
+        preference = self._same_order_last_receiver_preference(
+            state, player, chosen, actions, before, unconfirmed)
+        if preference is None:
+            preference = self._later_block_receive_preference(state, player, chosen, actions, before)
+        if (preference is not None
+                and self._guaranteed_finish_score_after_attack_action(state, player, chosen) is None):
             # The old graph reserves the old block and cannot be continued
             # with a different hand. Replan on the next public action.
             self._track[id(state)] = before
@@ -297,7 +382,9 @@ class PlannedBlockReserveMixin:
             self._commit_neural_tiebreak_action(state, player, chosen)
             self.last_later_block_receive_preference = preference
             self._set_decision_reason("attack_intent")
-            self._set_score_fallback_detail("attack_later_block_receive_preference")
+            self._set_score_fallback_detail(
+                "attack_same_order_keep_last_receiver" if "preserved_receiver" in preference
+                else "attack_later_block_receive_preference")
         return chosen
 
     def _finalize_attack_candidate_snapshot(self, actions, chosen):
@@ -308,6 +395,7 @@ class PlannedBlockReserveMixin:
             self.last_attack_candidate_snapshot["planned_block_reserve"] = dict(review)
         preference = getattr(self, "last_later_block_receive_preference", None)
         if (preference is not None and preference["selected_action"] == chosen
-                and (self.last_score_fallback_detail == "attack_later_block_receive_preference"
+                and (self.last_score_fallback_detail in ("attack_later_block_receive_preference",
+                                                        "attack_same_order_keep_last_receiver")
                      or self.last_decision_reason == "tsume" and "guaranteed_score" in preference)):
             self.last_attack_candidate_snapshot["later_block_receive_preference"] = preference
