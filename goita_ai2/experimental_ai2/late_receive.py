@@ -136,9 +136,7 @@ class LateReceiveMixin:
             and getattr(self, "_time_search_cancel_event", None) is None
         )
 
-    def _compare_next_enemy_finish_routes(self, state, player, actions, tracker):
-        enemy = state.next_player(player)
-        ally = self._ally_of(player)
+    def _weighted_hands_after_ready_passes(self, state, player, enemy, tracker, count):
         # These passes were made with the same two remaining cards. Treat the
         # declined chance to finish as one piece of evidence, including shi.
         declines = tuple(sorted(
@@ -149,7 +147,7 @@ class LateReceiveMixin:
         # evidence. General hand estimates can favor holding a piece they just declined.
         sampling_tracker = {**tracker, "estimated_current_hands": {}}
         samples = self._timed_search_generate_sample_states(
-            state, player, sampling_tracker, self.NEXT_ENEMY_FINISH_SAMPLE_COUNT,
+            state, player, sampling_tracker, count,
         )
         observed_shi = {
             seat: self._observed_piece_count_for_player(tracker, seat, "1")
@@ -164,6 +162,14 @@ class LateReceiveMixin:
                                   for piece in declines)
             weight = self.DECLINE_OWN_FINISH_PRESENT_LIKELIHOOD if declined_finish else 1.0
             weighted.append((sample, weight))
+        return weighted, declines
+
+    def _compare_next_enemy_finish_routes(self, state, player, actions, tracker):
+        enemy = state.next_player(player)
+        ally = self._ally_of(player)
+        weighted, declines = self._weighted_hands_after_ready_passes(
+            state, player, enemy, tracker, self.NEXT_ENEMY_FINISH_SAMPLE_COUNT,
+        )
         if not weighted:
             return None
         total = math.fsum(weight for _, weight in weighted)

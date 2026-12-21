@@ -7896,6 +7896,7 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
         attack_after_stopping_enemy_reach: "敵のリーチを止めた後、王・玉を残して上がりを狙う",
         receive_to_stop_next_enemy_finish: "次の敵方の直後上がりを抑えるために受ける",
         attack_after_next_enemy_finish_comparison: "次の敵方に受けられる危険と相方へのつながりを比べて攻める",
+        pass_ally_shi_compare_finish_score: "しを返した場合と得点を比べ、相方に上がりを任せる",
         receive_win_after: "受けた後にそのまま上がれる",
         receive_tsume_after: "受けた後に上がり筋がある",
         receive_piece_count_risk: "残り枚数の推定から受ける",
@@ -7955,6 +7956,7 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
         attack_after_stopping_enemy_reach: "阻止对手获胜后进攻，保留王或玉以争取获胜",
         receive_to_stop_next_enemy_finish: "接牌以降低下一位对手立即获胜的风险",
         attack_after_next_enemy_finish_comparison: "比较对手接牌风险和搭档接牌机会后进攻",
+        pass_ally_shi_compare_finish_score: "比较回攻し的得分后，跳过让搭档获胜",
         receive_win_after: "接牌后可以直接获胜",
         receive_tsume_after: "接牌后存在获胜路线",
         attack_continuous_score: "继续使用相同棋子进攻",
@@ -7987,6 +7989,7 @@ const GAME_LOG_AI_DETAIL_LABELS = Object.freeze({
         attack_after_stopping_enemy_reach: "Attack after stopping the opponent, keeping a King for the finish",
         receive_to_stop_next_enemy_finish: "Receive to reduce the next opponent’s chance of going out immediately",
         attack_after_next_enemy_finish_comparison: "Attack after comparing the next opponent’s risk and the partner’s chance to receive",
+        pass_ally_shi_compare_finish_score: "Pass and let the partner go out after comparing the score with returning shi",
         attack_tatewari: "An attack intended to force the opponent to receive with a King",
         attack_avoid_enemy_used_piece: "Avoid a piece the opponents attacked with and may still hold",
         attack_reach_public_receive_risk: "Use earlier attacks and passes to judge the risk of letting an opponent receive and go out",
@@ -8411,6 +8414,16 @@ function localizeGameLogAttackCandidates(payload, language, candidateKind = "att
         snapshot = JSON.parse(decodeURIComponent(String(payload || "")));
     } catch (_error) {
         return "";
+    }
+    if(snapshot?.ally_shi_finish_comparison) {
+        const review = snapshot.ally_shi_finish_comparison;
+        const returned = Math.round(review.return_mass * 100);
+        const minimum = review.ally_sample_min_score;
+        const expected = review.ally_expected_score_on_return.toFixed(1);
+        const ceiling = review.own_ceiling_after_shi_return;
+        if(language === "en") return `In the sampled hands, ${returned}% let ${review.ally} go out after a pass. In those hands, the partner scores at least ${minimum}, averaging ${expected}. Our own finish after returning shi is worth up to ${ceiling}.`;
+        if(language === "zh") return `在推测手牌中，跳过后 ${review.ally} 可获胜的占 ${returned}%。这些情况中搭档最低得 ${minimum} 分，平均 ${expected} 分。自己接し再攻し后最高得 ${ceiling} 分。`;
+        return `推定配牌の${returned}%で、パス後に相方${review.ally}が上がれます。その場合は最低${minimum}点・平均${expected}点。自分がしを受けて返した場合、残り手駒での上がりは最大${ceiling}点です。`;
     }
     if(snapshot?.enemy_reach_counterattack?.context === "next_enemy_finish") {
         const review = snapshot.enemy_reach_counterattack;

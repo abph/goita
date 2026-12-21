@@ -269,3 +269,23 @@ cases:
       state: covered
       tests:
         - tests/test_next_enemy_finish.py::test_review_receives_gold_and_attacks_shi
+
+  - id: REC-014
+    status: confirmed
+    title: リーチした相方のしを受けて返す前に上がりを譲る得点を比較する
+    classification: ally_shi_finish_handoff
+    priority: high
+    scope: 強化中AI2の安全思考
+    source_report: goita_ai_review_20261221152919_round1_C_turn20.json
+    conditions:
+      - 残り2枚の相方がしで攻め、自分はパスとし受けしを選べる
+      - パスとし受けしで、直後の敵方が受ける駒は同じし
+    required:
+      - 残り2枚でしを見送った敵方の公開行動を考慮し、攻めが相方に戻る見込みを確認する
+      - 相方が戻りで上がる想定得点と、自分がしを受けて返した後の上がり得点の上限を比較する
+      - 戻る見込みが高く、相方の下限が自分の上限以上なら相方に譲る
+      - 確定上がりと確定得点を優先する
+    regression:
+      state: covered
+      tests:
+        - tests/test_next_enemy_finish.py::test_review_passes_ally_shi_to_keep_the_higher_finish

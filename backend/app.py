@@ -3206,6 +3206,7 @@ def _format_ai_attack_candidates(agent: Any) -> str:
         or snapshot.get("guaranteed_receive_comparison")
         or snapshot.get("attack_and_block_plan")
         or snapshot.get("ally_shi_lance_routes")
+        or snapshot.get("ally_shi_finish_comparison")
     ):
         return ""
     payload = urllib.parse.quote(

@@ -93,3 +93,57 @@ def test_proven_finish_can_replace_the_planned_followup(monkeypatch):
     assert agent.select_action(state, "C", state.legal_actions("C")) == ("attack", None, "2")
     assert agent.last_score_fallback_detail == "high_score_20"
     assert "enemy_reach_counterattack" not in agent.last_attack_candidate_snapshot
+
+
+def ally_shi_position():
+    state, agent = position()
+    for seat, action in [
+        ("C", ("receive", "5", None)),
+        ("C", ("attack", None, "1")),
+        ("D", ("pass", None, None)),
+        ("A", ("receive", "1", None)),
+        ("A", ("attack", None, "1")),
+        ("B", ("pass", None, None)),
+    ]:
+        dc.apply_action(state, seat, action, agent)
+    return state, agent
+
+
+def test_review_passes_ally_shi_to_keep_the_higher_finish():
+    state, agent = ally_shi_position()
+    chosen = agent.select_action(state, "C", state.legal_actions("C"))
+    assert chosen == ("pass", None, None)
+    assert agent.last_score_fallback_detail == "pass_ally_shi_compare_finish_score"
+    review = agent.last_attack_candidate_snapshot["ally_shi_finish_comparison"]
+    assert review["ally"] == "A" and review["intervening_enemy"] == "D"
+    assert review["applied"] and review["declined_pieces"] == ("1",)
+    assert review["ally_sample_min_score"] == review["own_ceiling_after_shi_return"] == 20
+    assert review["ally_expected_score_on_return"] > 20
+    assert not agent._track[id(state)].get("my_shi_approval_pending")
+
+    dc.apply_action(state, "C", chosen, agent)
+    assert state.legal_actions("D") == [("pass", None, None)]
+    dc.apply_action(state, "D", ("pass", None, None), agent)
+    dc.apply_action(state, "A", ("attack_after_block", "6", "8"), agent)
+    assert state.finished and state.team_score["AC"] == 50
+
+
+def test_ally_shi_handoff_requires_a_likely_return_and_an_adequate_score(monkeypatch):
+    state, agent = ally_shi_position()
+    tracker = agent._track[id(state)]
+    interrupted = deepcopy(state)
+    interrupted.hands["D"] = ["1", "9"]
+    monkeypatch.setattr(agent, "_weighted_hands_after_ready_passes",
+                        lambda *args: ([(state, 1.0), (interrupted, 1.0)] * 12, ()))
+    unsafe = agent._compare_ally_shi_finish(state, "C", tracker)
+    assert not unsafe["applied"] and unsafe["return_mass"] == 0.5
+
+    stronger = deepcopy(state)
+    stronger.hands["C"] = list("1169")
+    weaker_ally = deepcopy(stronger)
+    weaker_ally.hands["A"] = list("23")
+    monkeypatch.setattr(agent, "_weighted_hands_after_ready_passes",
+                        lambda *args: ([(weaker_ally, 1.0)] * 16, ()))
+    comparison = agent._compare_ally_shi_finish(stronger, "C", tracker)
+    assert not comparison["applied"]
+    assert comparison["ally_sample_min_score"] == 20 and comparison["own_ceiling_after_shi_return"] == 50

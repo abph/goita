@@ -16,6 +16,7 @@ ATTACK_SHI = ("attack", None, "1")
 ATTACK_LANCE = ("attack", None, "2")
 ROUTES = ((PASS,), (RECEIVE_SHI, ATTACK_SHI), (RECEIVE_SHI, ATTACK_LANCE))
 DETAIL = "ally_shi_lance_route"
+FINISH_HANDOFF_DETAIL = "pass_ally_shi_compare_finish_score"
 
 
 class AllyShiLanceMixin:
@@ -23,6 +24,53 @@ class AllyShiLanceMixin:
     ALLY_SHI_LANCE_MIN_EFFECTIVE_SAMPLES = 12
     ALLY_SHI_LANCE_MAX_SECONDS = 0.75
     ALLY_SHI_LANCE_HORIZON = 26
+    ALLY_SHI_FINISH_SAMPLES = 120
+    ALLY_SHI_FINISH_MIN_RETURN_MASS = 0.80
+
+    def _is_ally_shi_finish_position(self, state, player, actions, tracker):
+        ally = tracker.get("ally")
+        return (not self.final_shi_risk
+                and state.phase == "receive" and state.current_attack == "1"
+                and ally is not None and state.attacker == ally
+                and len(state.hands[ally]) == 2 and len(state.hands[player]) >= 4
+                and state.hands[player].count("1") >= 2
+                and getattr(self, "_time_search_cancel_event", None) is None
+                and PASS in actions and RECEIVE_SHI in actions)
+
+    def _compare_ally_shi_finish(self, state, player, tracker):
+        ally = tracker["ally"]
+        enemy = state.next_player(player)
+        after_return = list(state.hands[player])
+        after_return.remove("1")
+        after_return.remove("1")
+        own_ceiling = self._best_pair_finish_score_from_hand(after_return)
+        samples, declined_pieces = self._weighted_hands_after_ready_passes(
+            state, player, enemy, tracker, self.ALLY_SHI_FINISH_SAMPLES,
+        )
+        if not samples:
+            return None
+        total = math.fsum(weight for _, weight in samples)
+        effective = total ** 2 / math.fsum(weight ** 2 for _, weight in samples)
+        if effective < self.ALLY_SHI_LANCE_MIN_EFFECTIVE_SAMPLES:
+            return None
+        # Both moves give the next opponent the same chance to take shi.
+        # If that seat passes, the original attacker can finish immediately.
+        scores = [(weight, self._best_pair_finish_score_from_hand(world.hands[ally]))
+                  for world, weight in samples if "1" not in world.hands[enemy]]
+        if not scores:
+            return None
+        return_weight = math.fsum(weight for weight, _ in scores)
+        return_mass = return_weight / total
+        ally_min = min(score for _, score in scores)
+        ally_mean = math.fsum(weight * score for weight, score in scores) / return_weight
+        return {
+            "ally": ally, "intervening_enemy": enemy, "samples": len(samples),
+            "effective_samples": round(effective, 2), "return_mass": round(return_mass, 6),
+            "declined_pieces": declined_pieces, "proven": False,
+            "ally_sample_min_score": ally_min, "ally_expected_score_on_return": round(ally_mean, 2),
+            "own_ceiling_after_shi_return": own_ceiling,
+            "applied": return_mass >= self.ALLY_SHI_FINISH_MIN_RETURN_MASS and ally_min >= own_ceiling,
+        }
 
     def _is_ally_shi_lance_position(self, state, player, actions, tracker):
         hand = state.hands[player]
@@ -207,13 +255,26 @@ class AllyShiLanceMixin:
 
     def _select_rule_based_action(self, state, player, actions):
         self.last_ally_shi_lance_choice = None
+        self.last_ally_shi_finish_choice = None
         tracker = self._track.get(id(state), {})
         pending = tracker.get("ally_shi_lance_plan")
-        before = copy.deepcopy(tracker) if pending and state.phase == "attack" else None
+        compare_finish = self._is_ally_shi_finish_position(state, player, actions, tracker)
+        before = copy.deepcopy(tracker) if compare_finish or (pending and state.phase == "attack") else None
         chosen = super()._select_rule_based_action(state, player, actions)
         if (self._rule_search_authority(self.last_decision_reason, self.last_score_fallback_detail) == "proven"
                 or self.last_decision_reason in ("tsume", "conditional_tsume", "inferred_endgame", "upside_finish")):
             return chosen
+
+        if compare_finish and chosen == RECEIVE_SHI and self.last_decision_reason == "shi_signal":
+            review = self._compare_ally_shi_finish(state, player, before)
+            self.last_ally_shi_finish_choice = review
+            if review and review["applied"]:
+                tracker.clear()
+                tracker.update(before)
+                self.last_attack_candidate_scores = []
+                self._set_decision_reason("attack_intent")
+                self._set_score_fallback_detail(FINISH_HANDOFF_DETAIL)
+                return PASS
 
         if pending and state.phase == "attack" and not self.final_shi_risk:
             followup = None
@@ -248,7 +309,8 @@ class AllyShiLanceMixin:
 
     def _lookup_conditional_response_plan(self, state, player, actions, baseline_action):
         tracker = self._track.get(id(state), {})
-        if self._is_ally_shi_lance_position(state, player, actions, tracker):
+        if (self._is_ally_shi_lance_position(state, player, actions, tracker)
+                or (baseline_action == PASS and self._is_ally_shi_finish_position(state, player, actions, tracker))):
             return None
         return super()._lookup_conditional_response_plan(state, player, actions, baseline_action)
 
@@ -268,6 +330,9 @@ class AllyShiLanceMixin:
 
     def _finalize_attack_candidate_snapshot(self, actions, chosen):
         super()._finalize_attack_candidate_snapshot(actions, chosen)
+        finish = getattr(self, "last_ally_shi_finish_choice", None)
+        if finish and chosen == PASS and self.last_score_fallback_detail == FINISH_HANDOFF_DETAIL:
+            self.last_attack_candidate_snapshot["ally_shi_finish_comparison"] = finish
         comparison = getattr(self, "last_ally_shi_lance_choice", None)
         if (comparison and self.last_score_fallback_detail == DETAIL
                 and comparison["chosen"][0] == chosen):
