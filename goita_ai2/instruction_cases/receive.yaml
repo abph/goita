@@ -249,3 +249,23 @@ cases:
       tests:
         - tests/test_timed_search_module.py::test_kyosha_receive_compares_pass_with_followup_attacks
         - tests/test_timed_search_module.py::test_round5_b_turn14_later_receiver_keeps_pass_for_first_kyosha
+
+  - id: REC-013
+    status: confirmed
+    title: パス直後にリーチの敵方が受ける場合は受けと攻めを比較する
+    classification: next_enemy_immediate_finish
+    priority: high
+    scope: 強化中AI2の安全思考
+    source_report: goita_ai_review_20261221111458_round1_C_turn16.json
+    conditions:
+      - 攻めている敵方の相方が自分の直後にいて残り2枚
+      - パスと受けの両方が合法
+    required:
+      - 同じ公開情報の推定配牌で、パスと受け後の攻めを比較する
+      - 残り2枚で以前パスした駒は、持っている配置の重みを下げる
+      - 敵方がすぐ上がる危険が近い候補では、相方が同じ駒で受けられる手を優先する
+      - 確定上がりと確定得点を優先する
+    regression:
+      state: covered
+      tests:
+        - tests/test_next_enemy_finish.py::test_review_receives_gold_and_attacks_shi

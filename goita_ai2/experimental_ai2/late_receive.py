@@ -28,6 +28,9 @@ class LateReceiveMixin:
     ENEMY_REACH_PASS_RISK_MIN = 0.60
     ENEMY_REACH_COUNTERATTACK_MAX_DIRECT_LOSS_MASS = 0.25
     ENEMY_REACH_COUNTERATTACK_MIN_COVERED_MASS = 0.35
+    NEXT_ENEMY_FINISH_SAMPLE_COUNT = 120
+    NEXT_ENEMY_FINISH_MIN_RISK_REDUCTION = 0.15
+    NEXT_ENEMY_FINISH_CLOSE_RISK = 0.05
     LATE_RECEIVE_ROYAL_RESERVE_PENALTY = 16.0
 
     def _enemy_reach_pass_risk(self, state, player):
@@ -117,6 +120,97 @@ class LateReceiveMixin:
                 "enemy_cannot_receive_mass": round(clear, 6),
                 "covered_counterattack_mass": round(covered, 6),
                 "samples": len(worlds), "effective_samples": round(1 / squared_mass, 2)}
+
+    def _next_enemy_finish_position(self, state, player, actions):
+        enemy = state.next_player(player)
+        return (
+            not self.final_shi_risk
+            and state.phase == "receive"
+            and state.attacker is not None
+            and self._same_team(enemy, state.attacker)
+            and enemy != state.attacker
+            and len(state.hands[enemy]) == 2
+            and len(state.hands[state.attacker]) > 2
+            and ("pass", None, None) in actions
+            and any(action[0] == "receive" for action in actions)
+            and getattr(self, "_time_search_cancel_event", None) is None
+        )
+
+    def _compare_next_enemy_finish_routes(self, state, player, actions, tracker):
+        enemy = state.next_player(player)
+        ally = self._ally_of(player)
+        # These passes were made with the same two remaining cards. Treat the
+        # declined chance to finish as one piece of evidence, including shi.
+        declines = tuple(sorted(
+            piece for piece, events in tracker.get("piece_pass_evidence", {}).get(enemy, {}).items()
+            if any(event["relation"] == "enemy" and event["hand_slots"] == 2 for event in events)
+        ))
+        # Draw from the public pool before applying the ready player's pass
+        # evidence. General hand estimates can favor holding a piece they just declined.
+        sampling_tracker = {**tracker, "estimated_current_hands": {}}
+        samples = self._timed_search_generate_sample_states(
+            state, player, sampling_tracker, self.NEXT_ENEMY_FINISH_SAMPLE_COUNT,
+        )
+        observed_shi = {
+            seat: self._observed_piece_count_for_player(tracker, seat, "1")
+            for seat in "ABCD" if seat != player
+        }
+        weighted = []
+        for sample in samples:
+            if any(sample.hands[seat].count("1") + sample.face_down_hidden[seat].count("1")
+                   + used > 4 for seat, used in observed_shi.items()):
+                continue
+            declined_finish = any(self._forced_win_receive_options(sample.hands[enemy], piece)
+                                  for piece in declines)
+            weight = self.DECLINE_OWN_FINISH_PRESENT_LIKELIHOOD if declined_finish else 1.0
+            weighted.append((sample, weight))
+        if not weighted:
+            return None
+        total = math.fsum(weight for _, weight in weighted)
+        effective = total ** 2 / math.fsum(weight ** 2 for _, weight in weighted)
+        if effective < 16:
+            return None
+
+        routes = [(("pass", None, None),)]
+        for receive in actions:
+            if receive[0] == "receive":
+                after = self._timed_search_apply(state, player, receive)
+                routes.extend((receive, attack) for attack in after.legal_actions(player))
+        enemy_team = self._timed_search_team(enemy)
+        initial_score = state.team_score[enemy_team]
+        rows = []
+        for route in routes:
+            immediate_loss = expected_points = ally_receive = 0.0
+            for sample, weight in weighted:
+                child = sample
+                for action in route:
+                    child = self._timed_search_apply(child, player, action)
+                if child.finished:
+                    continue  # Proven finishes are handled before this forecast.
+                finish = self._late_immediate_finish(child)
+                if finish is not None:
+                    immediate_loss += weight
+                    expected_points += weight * (finish.team_score[enemy_team] - initial_score)
+                elif child.current_attack in child.hands[ally]:
+                    ally_receive += weight  # Same-piece handoff after the enemy passes.
+            rows.append({"actions": route, "immediate_loss_mass": immediate_loss / total,
+                         "immediate_loss_points": expected_points / total,
+                         "ally_same_piece_mass": ally_receive / total})
+        if len(rows) < 2:
+            return None
+        pass_risk = rows[0]["immediate_loss_mass"]
+        minimum = min(row["immediate_loss_mass"] for row in rows[1:])
+        contenders = [row for row in rows[1:]
+                      if row["immediate_loss_mass"] <= minimum + self.NEXT_ENEMY_FINISH_CLOSE_RISK
+                      and pass_risk - row["immediate_loss_mass"] >= self.NEXT_ENEMY_FINISH_MIN_RISK_REDUCTION]
+        best = max(contenders, key=lambda row: (row["ally_same_piece_mass"], -row["immediate_loss_points"],
+                                                -row["immediate_loss_mass"]), default=None)
+        return {"context": "next_enemy_finish", "source": "public_pool_with_ready_pass_evidence",
+                "enemy": enemy, "ally": ally, "declined_pieces": declines, "proven": False,
+                "samples": len(weighted), "effective_samples": round(effective, 2),
+                "applied": best is not None, "routes": rows,
+                "receive": best["actions"][0] if best else None,
+                "attack": best["actions"][1] if best else None}
 
     def _enemy_reach_counter_is_covered(self, state, player, enemy, blocks, pair, ready):
         # If they are immediately before us, we have the first shot at their reply.
@@ -711,6 +805,7 @@ class LateReceiveMixin:
         previous = getattr(self, "_late_receive_deferred_records", None)
         tracker = self._track.get(id(state))
         eligible = (self._is_ally_reach_rescue_position(state, player, tracker)
+                    or self._next_enemy_finish_position(state, player, actions)
                     or (hasattr(self, "_last_team_lance_context")
                         and self._last_team_lance_context(state, player, actions) is not None)
                     or (self._is_late_enemy_receive(state, player, tracker)
@@ -739,6 +834,23 @@ class LateReceiveMixin:
         if (pending and pending["key"] == self._late_receive_followup_key(state, player)
                 and pending["action"] in actions):
             chosen = pending["action"]
+            if pending.get("context") == "next_enemy_finish":
+                before = copy.deepcopy(tracker)
+                baseline = super()._select_action_with_measurement(state, player, actions)
+                authority = self._rule_search_authority(self.last_decision_reason, self.last_score_fallback_detail)
+                if "proven" in (authority, self.last_rule_search_authority):
+                    tracker.pop("last_enemy_reach_counterattack", None)
+                    self.last_attack_candidate_snapshot.pop("enemy_reach_counterattack", None)
+                    return baseline
+                if baseline != chosen:
+                    tracker.clear()
+                    tracker.update(before)
+                    self._commit_timed_search_action(state, player, chosen)
+                    self.last_attack_candidate_scores = []
+                self._set_decision_reason("score_fallback")
+                self._set_score_fallback_detail("attack_after_next_enemy_finish_comparison")
+                self.last_rule_search_authority = "strong"
+                return chosen
             self._commit_timed_search_action(state, player, chosen)
             if pending.get("context") == "enemy_reach_counterattack":
                 self._set_decision_reason("score_fallback")
@@ -765,6 +877,14 @@ class LateReceiveMixin:
         authority = self._rule_search_authority(self.last_decision_reason, self.last_score_fallback_detail)
         if counterattack and "proven" not in (authority, self.last_rule_search_authority):
             return self._keep_enemy_reach_counterattack(state, player, tracker, before, chosen, counterattack)
+        if ("proven" not in (authority, self.last_rule_search_authority)
+                and self._next_enemy_finish_position(state, player, actions)):
+            with self._measure_performance("inference"):
+                next_finish = self._compare_next_enemy_finish_routes(state, player, actions, tracker)
+            if next_finish and next_finish["applied"]:
+                return self._keep_enemy_reach_counterattack(state, player, tracker, before, chosen, next_finish)
+            if next_finish:
+                tracker["last_enemy_reach_counterattack"] = next_finish
         if authority != "ordinary" or self.last_rule_search_authority not in (None, "", "ordinary"):
             return chosen
         remaining_seconds = float(self.TIME_SEARCH_HARD_MAX_SECONDS) - (time.perf_counter() - started)
@@ -813,6 +933,7 @@ class LateReceiveMixin:
 
     def _keep_enemy_reach_counterattack(self, state, player, tracker, before, previous, plan):
         receive = plan["receive"]
+        context = plan.get("context", "enemy_reach_counterattack")
         if previous != receive:
             search = tracker.get("last_time_limited_search")
             tracker.clear()
@@ -820,17 +941,20 @@ class LateReceiveMixin:
             if search and search != before.get("last_time_limited_search"):
                 tracker["last_time_limited_search"] = {
                     **search, "final_response_action": receive, "override_accepted": False,
-                    "selection_stage": "enemy_reach_counterattack",
+                    "selection_stage": context,
                 }
         self._commit_neural_tiebreak_action(state, player, receive)
         after = self._timed_search_apply(state, player, receive)
         tracker["pending_late_receive_route"] = {
             "action": plan["attack"], "key": self._late_receive_followup_key(after, player),
-            "context": "enemy_reach_counterattack",
+            "context": context,
         }
         tracker["last_enemy_reach_counterattack"] = {**plan, "previous_response": previous}
+        if context == "next_enemy_finish":
+            self.last_attack_candidate_scores = []
         self._set_decision_reason("score_fallback")
-        self._set_score_fallback_detail("receive_stop_enemy_reach_keep_own_finish")
+        self._set_score_fallback_detail("receive_to_stop_next_enemy_finish" if context == "next_enemy_finish"
+                                        else "receive_stop_enemy_reach_keep_own_finish")
         self.last_rule_search_authority = "strong"
         return receive
 
@@ -838,8 +962,9 @@ class LateReceiveMixin:
         super()._finalize_attack_candidate_snapshot(actions, chosen)
         tracker = self._track.get(getattr(self, "_live_plan_review_state_id", None), {})
         counterattack = tracker.get("last_enemy_reach_counterattack")
-        if counterattack and self.last_score_fallback_detail in (
-                "receive_stop_enemy_reach_keep_own_finish", "attack_after_stopping_enemy_reach"):
+        if counterattack and (counterattack.get("context") == "next_enemy_finish"
+                              or self.last_score_fallback_detail in (
+                                  "receive_stop_enemy_reach_keep_own_finish", "attack_after_stopping_enemy_reach")):
             self.last_attack_candidate_snapshot["enemy_reach_counterattack"] = copy.deepcopy(counterattack)
         comparison = tracker.get("last_late_receive_comparison")
         if comparison and (self.last_score_fallback_detail.startswith(("late_receive_", "ally_reach_rescue_"))
