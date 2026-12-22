@@ -6,6 +6,7 @@
   <meta name="robots" content="noindex,nofollow,noarchive">
   <title>そろうごいた 管理者ページ</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/one-move.css?v=1">
   <style>
     :root {
       color-scheme: light;
@@ -770,6 +771,20 @@
           <div class="score-audit-pagination">
             <button id="publicKifuAdminPrevious" class="button" type="button" disabled>前へ</button>
             <button id="publicKifuAdminNext" class="button" type="button" disabled>次へ</button>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="oneMoveAdminTitle">
+          <h2 class="section-heading" id="oneMoveAdminTitle">みんなの一手</h2>
+          <div class="score-audit-toolbar">
+            <label for="oneMoveAdminQuestion">局面</label>
+            <select id="oneMoveAdminQuestion"></select>
+            <button id="oneMoveAdminRefresh" class="button" type="button">更新</button>
+          </div>
+          <p id="oneMoveAdminStatus" class="status" role="status"></p>
+          <div id="oneMoveAdminResults"></div>
+          <div class="score-audit-pagination">
+            <button id="oneMoveAdminPrevious" class="button" type="button" disabled>前の理由</button>
+            <button id="oneMoveAdminNext" class="button" type="button" disabled>次の理由</button>
           </div>
         </section>
       </section>
@@ -3102,7 +3117,10 @@
       if (name === "regionalAds") { loadRegionalAds(); window.goitaAdReport?.open(); }
       if (name === "survey") loadSurvey();
       if (name === "scoreAudit") loadScoreAudit();
-      if (name === "publicKifu") publicKifuAdmin.load();
+      if (name === "publicKifu") {
+        publicKifuAdmin.load();
+        window.goitaOneMoveAdmin?.load();
+      }
       if (name === "aiMetrics") loadResponseMetrics();
       if (name === "aiBenchmark") loadAiBenchmark();
       if (name === "members") window.goitaMemberAdmin?.load();
@@ -3243,5 +3261,6 @@
   </script>
   <script defer src="/static/admin-members.js?v=20260915a"></script>
   <script defer src="/static/admin-ad-report.js?v=20261105a"></script>
+  <script defer src="/static/one-move.js?v=1"></script>
 </body>
 </html>

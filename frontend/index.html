@@ -6,6 +6,8 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
   <link rel="stylesheet" href="/static/public-kifu.css?v=20261211byline" />
+  <link rel="stylesheet" href="/static/one-move.css?v=1" />
+  <script defer src="/static/one-move.js?v=1"></script>
   <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211social" />
   <link rel="stylesheet" href="/static/broadcast.css?v=20261211" />
   <title>そろうごいた</title>
@@ -5924,6 +5926,9 @@
         </div>
         <p id="lobbyKifuStatus" role="status"></p>
       </section>
+      <div class="one-move-lobby-entry" data-i18n-ignore>
+        <button id="lobbyOneMoveOpen" type="button" aria-haspopup="dialog" aria-controls="oneMoveDialog">みんなの一手</button>
+      </div>
      </div>
 
      <div id="lobbyPrivateRoomsSection" class="lobby-room-panel" role="tabpanel" aria-labelledby="lobbyPrivateRoomsTab" hidden>
@@ -7192,6 +7197,17 @@
   </div>
   <p id="publicKifuDialogStatus" role="status"></p>
   <div id="publicKifuDialogContent"></div>
+</dialog>
+
+<dialog id="oneMoveDialog" class="public-kifu-dialog one-move-dialog" aria-labelledby="oneMoveTitle" data-i18n-ignore>
+  <div class="public-kifu-dialog-header">
+    <div class="public-kifu-dialog-heading">
+      <button id="oneMoveBack" class="public-kifu-dialog-icon" type="button" aria-label="一覧に戻る" hidden>←</button>
+      <h2 id="oneMoveTitle">みんなの一手</h2>
+    </div>
+    <form method="dialog"><button id="oneMoveClose" class="public-kifu-dialog-icon" type="submit" aria-label="閉じる">×</button></form>
+  </div>
+  <div id="oneMoveBody"></div>
 </dialog>
 
 <div id="kifuFilesModal" class="modal-overlay" onclick="if(event.target===this) closeKifuFiles()">

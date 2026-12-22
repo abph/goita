@@ -87,6 +87,7 @@ from backend.balanced_deal import is_balanced_rank_deal, is_wardna_balanced_deal
 from backend.analytics_store import AnalyticsStore, resolve_analytics_path
 from backend.survey_store import SurveyStore, resolve_survey_path
 from backend.survey_api import create_survey_router
+from backend.community_one_move import create_one_move_router
 from backend.analytics_geo import infer_country_code, infer_prefecture
 from backend.regional_ads import (
     REGIONS as REGIONAL_AD_REGIONS,
@@ -2033,6 +2034,7 @@ app.include_router(create_survey_router(
     MEMBER_STORE,
     campaign_resolver=lambda campaign_id: _active_survey_campaign(campaign_id),
 ))
+app.include_router(create_one_move_router(SURVEY_PATH.parent, _require_site_admin))
 
 
 @app.websocket("/ws/{game_id}")
