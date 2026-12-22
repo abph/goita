@@ -16,6 +16,7 @@
       choose:"選択してください", reason:"理由（任意）", send:"回答を送る", update:"回答を更新する",
       saved:"回答を保存しました。", answered:"回答済み", error:"通信に失敗しました。", loading:"読み込んでいます。", back:"一覧に戻る", close:"閉じる",
       all:"一覧を見る", open:"問題を開く", empty:"公開中の問題はありません。",
+      voteSummary:"みんなの回答", totalVotes:count => `回答数 ${count}件`, votes:count => `${count}票`,
       attacked:piece => `${piece}で攻める`, received:piece => `${piece}で受ける`, covered:piece => `${piece}を伏せる`,
     },
     en: {
@@ -25,6 +26,8 @@
       choose:"Choose an option", reason:"Reason (optional)", send:"Submit answer", update:"Update answer",
       saved:"Answer saved.", answered:"Answered", error:"Could not connect.", loading:"Loading…", back:"Back to list", close:"Close",
       all:"View all", open:"Open question", empty:"No questions are available.",
+      voteSummary:"Community responses", totalVotes:count => `${count} ${count === 1 ? "response" : "responses"}`,
+      votes:count => `${count} ${count === 1 ? "vote" : "votes"}`,
       attacked:piece => `Attack with ${piece}`, received:piece => `Receive with ${piece}`, covered:piece => `Hide ${piece}`,
     },
     zh: {
@@ -34,6 +37,7 @@
       choose:"请选择", reason:"理由（选填）", send:"提交回答", update:"更新回答",
       saved:"回答已保存。", answered:"已回答", error:"连接失败。", loading:"正在加载…", back:"返回列表", close:"关闭",
       all:"查看列表", open:"打开题目", empty:"暂无公开题目。",
+      voteSummary:"大家的回答", totalVotes:count => `共 ${count} 份回答`, votes:count => `${count} 票`,
       attacked:piece => `用${piece}进攻`, received:piece => `用${piece}接棋`, covered:piece => `伏下${piece}`,
     },
   };
@@ -61,7 +65,7 @@
     return data;
   }
 
-  function positionBoard(item, {preview = false} = {}) {
+  function positionBoard(item, {preview = false, showDecision = preview} = {}) {
     const layout = preview ? null : element("div", null, "one-move-position");
     const board = element("div", null, "one-move-board");
     board.setAttribute("aria-label", ui().board);
@@ -89,11 +93,35 @@
           if (!piece) tile.setAttribute("aria-label", ui().hidden);
           tile.style.transform = `rotate(${side.angle}deg)`;
           slot.append(tile);
-          if (type === "attack") slot.append(element("small", entry.number, "one-move-order"));
           board.append(slot);
+          if (type === "attack") {
+            const [receiveColumn, receiveRow] = side.receive[index];
+            const order = element("small", entry.number, "one-move-order");
+            order.style.gridArea = [
+              Math.min(row, receiveRow),
+              Math.min(column, receiveColumn),
+              Math.max(row, receiveRow) + 1,
+              Math.max(column, receiveColumn) + 1,
+            ].join(" / ");
+            board.append(order);
+          }
         });
       }
     });
+    if (showDecision) {
+      const type = item.mode === "attack" ? "attack" : "receive";
+      const nextSlot = sides[0][type][item.board[item.turn][type].length];
+      if (nextSlot) {
+        const [column, row] = nextSlot;
+        const slot = element("div", null, "one-move-slot");
+        slot.style.gridArea = `${row} / ${column}`;
+        const marker = element("span", "？", "one-move-tile is-decision");
+        marker.setAttribute("role", "img");
+        marker.setAttribute("aria-label", ui()[item.mode]);
+        slot.append(marker);
+        board.append(slot);
+      }
+    }
     const target = item.target ? ui().attacked(pieces[item.target]) : "";
     if (preview || target) {
       const center = preview ? [`▶ ${item.turn}`, target].filter(Boolean).join(" · ") : target;
@@ -266,6 +294,29 @@
       }
     }
 
+    async function loadVoteSummary(item, section) {
+      const totalLabel = element("p", ui().loading);
+      totalLabel.setAttribute("role", "status");
+      const list = element("ul");
+      section.replaceChildren(element("h4", ui().voteSummary), totalLabel, list);
+      section.hidden = false;
+      try {
+        const {counts, total} = await request(`/api/one-move/${item.id}/results`);
+        totalLabel.textContent = ui().totalVotes(total);
+        const percent = new Intl.NumberFormat(language(), {style:"percent", maximumFractionDigits:1});
+        const ordered = item.choices.map(choice => ({choice, count: counts[choice.id] ?? 0}))
+          .sort((a, b) => b.count - a.count);
+        ordered.forEach(({choice, count}) => {
+          const row = element("li");
+          row.append(element("span", answerLabel(item, choice)),
+                     element("span", `${ui().votes(count)} (${percent.format(total ? count / total : 0)})`));
+          list.append(row);
+        });
+      } catch (error) {
+        totalLabel.textContent = error.message;
+      }
+    }
+
     function render() {
       heading.textContent = ui().title;
       back.hidden = !selected;
@@ -288,13 +339,17 @@
         body.append(element("p", ui().note), list);
       } else {
         const item = selected;
+        const summary = element("section", null, "one-move-vote-summary");
+        summary.hidden = true;
         const ballot = makeBallot(item, answers[item.id], async answer => {
           const result = await request(`/api/one-move/${item.id}`, answer);
           answers[item.id] = result.answer;
           renderLobby();
+          void loadVoteSummary(item, summary);
         });
-        body.append(element("h3", title(item)), element("p", ui().prompt), positionBoard(item),
-                    previousMoves(item), ballot);
+        body.append(element("h3", title(item)), element("p", ui().prompt), positionBoard(item, {showDecision: true}),
+                    previousMoves(item), ballot, summary);
+        if (answers[item.id]) void loadVoteSummary(item, summary);
       }
       dialog.scrollTop = 0;
     }

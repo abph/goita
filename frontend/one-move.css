@@ -33,6 +33,7 @@
 #lobbyOneMoveInspect {
   position: absolute;
   inset: 0;
+  z-index: 2;
   width: 100%;
   height: 100%;
   border: 0;
@@ -98,29 +99,45 @@
   background: #d1ab75;
   container-type: inline-size;
 }
-.one-move-slot { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; }
+.one-move-slot { display: grid; place-items: center; min-width: 0; min-height: 0; }
 .one-move-tile {
   display: grid;
   place-items: center;
   width: 88%;
   height: 94%;
-  clip-path: polygon(50% 0, 87% 19%, 100% 100%, 0 100%, 13% 19%);
-  background: #fff0cb;
+  clip-path: polygon(50% 0%, 94% 16%, 98% 100%, 2% 100%, 6% 16%);
+  background: linear-gradient(135deg, #fceeb5, #e6c875);
   color: #2d1d10;
   font-size: 7cqw;
   font-weight: 700;
   line-height: 1;
 }
-.one-move-tile.facedown { background: repeating-linear-gradient(120deg, #b87f4d 0 4px, #cc9b69 4px 8px); }
-.one-move-order {
+.one-move-tile.facedown { background: #b87f4d; }
+.one-move-tile.is-decision {
+  position: relative;
+  isolation: isolate;
+  background: #7d481f;
+  color: #653915;
+  font-size: clamp(11px, 8cqw, 23px);
+  font-weight: 900;
+}
+.one-move-tile.is-decision::before {
+  content: "";
   position: absolute;
-  top: 0;
-  right: 0;
+  inset: 1px;
+  z-index: -1;
+  clip-path: inherit;
+  background: #fff5db;
+}
+.one-move-order {
+  place-self: center;
+  z-index: 1;
   border-radius: 9px;
   background: #fff5db;
   color: #57391f;
   min-width: 1.15em;
   font-weight: 700;
+  line-height: 1.2;
   text-align: center;
   font-size: clamp(8px, 3.3cqw, 12px);
 }
@@ -160,5 +177,21 @@
 .one-move-ballot select, .one-move-ballot textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .one-move-ballot > button { justify-self: start; margin-left: 0; }
 .one-move-answer-status { margin: 0; }
+.one-move-vote-summary {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #dac7ab;
+}
+.one-move-vote-summary h4 { margin: 0; }
+.one-move-vote-summary p { margin: 4px 0 8px; }
+.one-move-vote-summary ul { margin: 0; padding: 0; list-style: none; }
+.one-move-vote-summary li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding-block: 5px;
+  border-bottom: 1px solid #e9dfd1;
+}
+.one-move-vote-summary li span:last-child { font-variant-numeric: tabular-nums; }
 .one-move-comment { border-top: 1px solid #d8dde3; padding-block: 8px; }
 .one-move-comment p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }

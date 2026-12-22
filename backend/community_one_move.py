@@ -74,15 +74,30 @@ class OneMoveStore:
             """, (question, voter, answer.choice, reason, datetime.now(timezone.utc).isoformat()))
         return {"choice": answer.choice, "reason": reason}
 
+    @staticmethod
+    def _counts(db, question: str):
+        return {
+            row["choice"]: row["votes"]
+            for row in db.execute("""
+                SELECT choice, COUNT(*) AS votes FROM community_one_move_answers
+                WHERE question = ? GROUP BY choice
+            """, (question,))
+        }
+
+    def answered_counts(self, question: str, voter: str):
+        if not self.path.exists():
+            return None
+        with self.connect() as db:
+            answered = db.execute("""
+                SELECT 1 FROM community_one_move_answers WHERE question = ? AND voter = ?
+            """, (question, voter)).fetchone()
+            if answered:
+                return self._counts(db, question)
+        return None
+
     def results(self, question: str, offset: int, limit: int):
         with self.connect() as db:
-            counts = {
-                row["choice"]: row["votes"]
-                for row in db.execute("""
-                    SELECT choice, COUNT(*) AS votes FROM community_one_move_answers
-                    WHERE question = ? GROUP BY choice
-                """, (question,))
-            }
+            counts = self._counts(db, question)
             rows = db.execute("""
                 SELECT choice, reason, answered_at FROM community_one_move_answers
                 WHERE question = ? AND reason <> ''
@@ -124,6 +139,18 @@ def create_one_move_router(data_dir: Path, require_admin):
         if not VOTER_KEY.fullmatch(voter):
             raise HTTPException(400, "回答を保存するにはCookieを有効にしてください。")
         return {"answer": store.save(question_id, voter, data)}
+
+    @router.get("/api/one-move/{question_id}/results")
+    def public_results(question_id: str, request: Request, response: Response):
+        require_member_origin(request)
+        question = position(question_id)
+        voter = request.cookies.get(VOTER_COOKIE, "")
+        counts = store.answered_counts(question_id, voter) if VOTER_KEY.fullmatch(voter) else None
+        if counts is None:
+            raise HTTPException(403, "この問題に回答すると、みんなの回答を見られます。")
+        response.headers["Cache-Control"] = "no-store"
+        counts = {choice["id"]: counts.get(choice["id"], 0) for choice in question["choices"]}
+        return {"counts": counts, "total": sum(counts.values())}
 
     @router.get("/admin/api/one-move/{question_id}")
     def results(question_id: str, request: Request, response: Response,

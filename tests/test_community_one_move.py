@@ -40,10 +40,13 @@ def test_guest_ballot_updates_and_admin_results_are_private(tmp_path):
     first = TestClient(app, base_url="https://testserver", headers=ORIGIN)
     second = TestClient(app, base_url="https://testserver", headers=ORIGIN)
     path = "/api/one-move/ai2-42-3"
+    public_path = f"{path}/results"
     admin_path = "/admin/api/one-move/ai2-42-3"
+    assert first.get(public_path).status_code == 403
     layout = first.get("/api/one-move")
     assert "HttpOnly" in layout.headers["set-cookie"]
     assert layout.headers["cache-control"] == "no-store"
+    assert first.get(public_path).status_code == 403
     assert first.post(path, json={"choice": "invalid"}).status_code == 400
     assert first.post(path, json={"choice": "pass-pass", "reason": "a" * 601}).status_code == 422
     assert first.post(path, json={"choice": "pass-pass"}, headers={"Origin": "https://other.example"}).status_code == 403
@@ -52,9 +55,14 @@ def test_guest_ballot_updates_and_admin_results_are_private(tmp_path):
     assert first.post(path, json={"choice": "pass-pass", "reason": "  しを残す  "}).json()["answer"]["reason"] == "しを残す"
     assert first.get("/api/one-move").json()["answers"]["ai2-42-3"] == {"choice": "pass-pass", "reason": "しを残す"}
     assert second.get("/api/one-move").json()["answers"] == {}
+    assert second.get(public_path).status_code == 403
+    assert first.get("/api/one-move/ai2-34-3/results").status_code == 403
     assert second.post(path, json={"choice": "pass-pass"}).status_code == 200
     assert first.get(admin_path).status_code == 401
     assert first.post(path, json={"choice": "1-2", "reason": "先に攻める"}).status_code == 200
+    tally = second.get(public_path)
+    assert tally.headers["cache-control"] == "no-store"
+    assert tally.json() == {"counts": {"1-2": 1, "1-4": 0, "pass-pass": 1}, "total": 2}
 
     restarted = TestClient(make_app(), base_url="https://testserver", headers=ORIGIN, cookies={"admin": "ok"})
     result = restarted.get(admin_path).json()
