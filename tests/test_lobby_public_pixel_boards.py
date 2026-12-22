@@ -53,16 +53,19 @@ def test_only_regular_public_rooms_are_paged_in_pairs() -> None:
     assert "lobbyRoomPages(!!latestGatheringEvent?.enabled)" in html
 
 
-def test_lobby_preview_uses_existing_public_records_and_numbered_board() -> None:
+def test_lobby_shows_move_questions_in_place_of_public_records() -> None:
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-    js = (ROOT / "frontend" / "public-kifu.js").read_text(encoding="utf-8")
-    assert html.index('id="lobbyMainRoom"') < html.index('id="lobbyCommunityKifu"') < html.index('id="lobbyPrivateRoomsSection"')
-    assert 'api("/api/public-kifu?limit=4"' in js
-    assert "renderResearchKifuBoard(post.payload, {container: preview})" in js
-    assert "boardRequest?.abort()" in js
-    assert 'byId("lobbyKifuAll").addEventListener("click", () => openList())' in js
-    assert "openPost(selectedId, () => openList())" in js
-    assert "lobby.hidden = gathering" in js
+    js = (ROOT / "frontend" / "one-move.js").read_text(encoding="utf-8")
+    public_kifu = (ROOT / "frontend" / "public-kifu.js").read_text(encoding="utf-8")
+    assert html.index('id="lobbyMainRoom"') < html.index('id="lobbyCommunityOneMove"') < html.index('id="lobbyPrivateRoomsSection"')
+    assert html.index('id="lobbyOneMoveBoard"') < html.index('id="lobbyOneMoveChoices"')
+    assert 'id="lobbyCommunityKifu"' not in html
+    assert 'id="openPublicKifuList"' in html
+    assert 'byId("openPublicKifuList").addEventListener("click"' in public_kifu
+    assert "window.goitaOneMove?.syncLobby(" in html
+    assert 'request("/api/one-move")' in js
+    assert "positionBoard(item, {preview: true})" in js
+    assert 'inspect.addEventListener("click", () => openQuestion(previewItem))' in js
 
 
 def test_admin_can_toggle_public_room_pixel_boards() -> None:
@@ -79,6 +82,6 @@ if __name__ == "__main__":
     test_lobby_pixel_boards_reuse_safe_public_table_snapshots()
     test_gathering_mode_always_builds_four_table_cards_with_boards()
     test_only_regular_public_rooms_are_paged_in_pairs()
-    test_lobby_preview_uses_existing_public_records_and_numbered_board()
+    test_lobby_shows_move_questions_in_place_of_public_records()
     test_admin_can_toggle_public_room_pixel_boards()
     print("LOBBY_PUBLIC_PIXEL_BOARDS_TEST_OK")

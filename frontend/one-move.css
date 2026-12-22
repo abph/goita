@@ -1,5 +1,80 @@
-.one-move-lobby-entry { margin: 10px auto 0; }
-.one-move-lobby-entry button { margin: 0; padding: 5px 14px; font-size: 12px; }
+#lobbyCommunityOneMove {
+  max-width: 524px;
+  margin: 14px auto 0;
+  padding: 0 14px;
+}
+#lobbyOneMoveTitle {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 0 0 10px;
+  color: #705b48;
+  font-size: 15px;
+}
+#lobbyOneMoveTitle::before, #lobbyOneMoveTitle::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #dac7ab;
+}
+#lobbyOneMoveContent {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  max-width: 504px;
+  margin: auto;
+  align-items: center;
+  gap: 18px;
+}
+#lobbyOneMoveContent[hidden], #lobbyOneMoveStatus:empty { display: none; }
+.lobby-one-move-preview { position: relative; }
+.lobby-one-move-preview .one-move-board { border-width: 1px; }
+.lobby-one-move-preview .one-move-order { font-size: 8px; }
+.lobby-one-move-preview .one-move-target { font-size: 10px; padding: 2px 3px; }
+#lobbyOneMoveInspect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  margin: 0;
+  cursor: zoom-in;
+}
+#lobbyOneMoveInspect:hover { box-shadow: inset 0 0 0 3px #8b5a2b66; }
+.lobby-one-move-options { min-width: 0; text-align: right; }
+#lobbyOneMoveChoices { display: grid; grid-template-columns: minmax(0, 1fr); }
+#lobbyOneMoveChoices button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 9px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid #e9dfd1;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: #483420;
+  line-height: 1.55;
+}
+#lobbyOneMoveChoices button:hover { background: #faf6eb; }
+#lobbyOneMoveChoices button[aria-pressed="true"] { background: #faf4e9; border-left-color: #b98452; }
+.lobby-one-move-answered { flex: none; color: #34634b; font-weight: bold; }
+#lobbyOneMoveOpen { margin: 12px 0 0; padding: 5px 14px; font-size: 12px; }
+#lobbyOneMoveStatus { color: #705c49; font-size: 13px; }
+@media (max-width: 701px) {
+  #lobbyCommunityOneMove { margin-top: 12px; }
+  #lobbyOneMoveTitle { font-size: 14px; }
+  #lobbyOneMoveContent { grid-template-columns: min(46%, 160px) minmax(0, 1fr); max-width: 388px; gap: 10px; }
+  #lobbyOneMoveChoices button { gap: 4px; padding: 5px 4px; }
+  #lobbyOneMoveOpen { margin-top: 6px; padding: 4px 9px; }
+}
 .one-move-dialog { width: min(620px, calc(100% - 18px)); }
 .one-move-position {
   display: grid;

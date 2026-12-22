@@ -15,6 +15,7 @@
       attack:"攻め駒", receive:"受けるかパスするか", block:"伏せ駒", pass:"パス", hidden:"伏せる", dealer:"親",
       choose:"選択してください", reason:"理由（任意）", send:"回答を送る", update:"回答を更新する",
       saved:"回答を保存しました。", answered:"回答済み", error:"通信に失敗しました。", loading:"読み込んでいます。", back:"一覧に戻る", close:"閉じる",
+      all:"一覧を見る", open:"問題を開く", empty:"公開中の問題はありません。",
       attacked:piece => `${piece}で攻める`, received:piece => `${piece}で受ける`, covered:piece => `${piece}を伏せる`,
     },
     en: {
@@ -23,6 +24,7 @@
       attack:"Attack piece", receive:"Receive or pass", block:"Piece to hide", pass:"Pass", hidden:"Hide a piece", dealer:"Dealer",
       choose:"Choose an option", reason:"Reason (optional)", send:"Submit answer", update:"Update answer",
       saved:"Answer saved.", answered:"Answered", error:"Could not connect.", loading:"Loading…", back:"Back to list", close:"Close",
+      all:"View all", open:"Open question", empty:"No questions are available.",
       attacked:piece => `Attack with ${piece}`, received:piece => `Receive with ${piece}`, covered:piece => `Hide ${piece}`,
     },
     zh: {
@@ -31,6 +33,7 @@
       attack:"进攻棋子", receive:"接棋或跳过", block:"伏棋", pass:"跳过", hidden:"伏一枚棋", dealer:"庄家",
       choose:"请选择", reason:"理由（选填）", send:"提交回答", update:"更新回答",
       saved:"回答已保存。", answered:"已回答", error:"连接失败。", loading:"正在加载…", back:"返回列表", close:"关闭",
+      all:"查看列表", open:"打开题目", empty:"暂无公开题目。",
       attacked:piece => `用${piece}进攻`, received:piece => `用${piece}接棋`, covered:piece => `伏下${piece}`,
     },
   };
@@ -58,22 +61,24 @@
     return data;
   }
 
-  function positionBoard(item) {
-    const layout = element("div", null, "one-move-position");
+  function positionBoard(item, {preview = false} = {}) {
+    const layout = preview ? null : element("div", null, "one-move-position");
     const board = element("div", null, "one-move-board");
     board.setAttribute("aria-label", ui().board);
-    layout.append(board);
+    layout?.append(board);
     const offset = seats.indexOf(item.turn);
     sides.forEach((side, index) => {
       const seat = seats[(index + offset) % 4];
-      const hand = element("section", null, "one-move-hand");
-      hand.style.gridArea = side.area;
-      const label = `${seat === item.turn ? "▶ " : ""}${seat}${seat === item.dealer ? ` · ${ui().dealer}` : ""}`;
-      hand.append(element("strong", label));
-      const cards = element("div", null, "one-move-hand-cards");
-      item.hands[seat].forEach(piece => cards.append(element("span", pieces[piece])));
-      hand.append(cards);
-      layout.append(hand);
+      if (layout) {
+        const hand = element("section", null, "one-move-hand");
+        hand.style.gridArea = side.area;
+        const label = `${seat === item.turn ? "▶ " : ""}${seat}${seat === item.dealer ? ` · ${ui().dealer}` : ""}`;
+        hand.append(element("strong", label));
+        const cards = element("div", null, "one-move-hand-cards");
+        item.hands[seat].forEach(piece => cards.append(element("span", pieces[piece])));
+        hand.append(cards);
+        layout.append(hand);
+      }
       for (const type of ["receive","attack"]) {
         item.board[seat][type].forEach((entry, index) => {
           const [column, row] = side[type][index];
@@ -89,8 +94,12 @@
         });
       }
     });
-    if (item.target) board.append(element("span", ui().attacked(pieces[item.target]), "one-move-target"));
-    return layout;
+    const target = item.target ? ui().attacked(pieces[item.target]) : "";
+    if (preview || target) {
+      const center = preview ? [`▶ ${item.turn}`, target].filter(Boolean).join(" · ") : target;
+      board.append(element("span", center, "one-move-target"));
+    }
+    return layout || board;
   }
 
   function previousMoves(item) {
@@ -182,16 +191,80 @@
     return form;
   }
 
-  const opener = byId("lobbyOneMoveOpen");
-  if (opener) {
+  const lobby = byId("lobbyCommunityOneMove");
+  if (lobby) {
+    const lobbyTitle = byId("lobbyOneMoveTitle");
+    const lobbyContent = byId("lobbyOneMoveContent");
+    const lobbyBoard = byId("lobbyOneMoveBoard");
+    const lobbyChoices = byId("lobbyOneMoveChoices");
+    const lobbyStatus = byId("lobbyOneMoveStatus");
+    const inspect = byId("lobbyOneMoveInspect");
+    const opener = byId("lobbyOneMoveOpen");
     const dialog = byId("oneMoveDialog");
     const heading = byId("oneMoveTitle");
     const body = byId("oneMoveBody");
     const back = byId("oneMoveBack");
-    let questions = [];
+    let questions;
     let answers = {};
+    let previewItem;
     let selected = null;
-    let revision = 0;
+    let loading;
+    let retryAt = 0;
+
+    function selectPreview(item) {
+      previewItem = item;
+      for (const choice of lobbyChoices.children) {
+        choice.setAttribute("aria-pressed", String(choice.dataset.question === item.id));
+      }
+      lobbyBoard.replaceChildren(positionBoard(item, {preview: true}));
+      inspect.setAttribute("aria-label", `${ui().open} · ${title(item)}`);
+    }
+
+    function renderLobby() {
+      lobbyTitle.textContent = ui().title;
+      opener.textContent = ui().all;
+      lobbyContent.hidden = !questions?.length;
+      lobbyStatus.textContent = questions?.length ? "" : questions ? ui().empty : loading ? ui().loading : ui().error;
+      if (!questions?.length) return;
+      const focused = document.activeElement?.dataset.question;
+      lobbyChoices.replaceChildren(...questions.map(item => {
+        const choice = element("button");
+        choice.type = "button";
+        choice.dataset.question = item.id;
+        choice.setAttribute("aria-controls", "lobbyOneMoveBoard");
+        choice.append(element("span", title(item)));
+        if (answers[item.id]) {
+          const mark = element("span", "✓", "lobby-one-move-answered");
+          mark.setAttribute("role", "img");
+          mark.setAttribute("aria-label", ui().answered);
+          mark.title = ui().answered;
+          choice.append(mark);
+        }
+        choice.addEventListener("click", () => selectPreview(item));
+        return choice;
+      }));
+      selectPreview(previewItem || questions[0]);
+      if (focused) {
+        Array.from(lobbyChoices.children).find(choice => choice.dataset.question === focused)?.focus({preventScroll: true});
+      }
+    }
+
+    async function syncLobby(hidden) {
+      lobby.hidden = hidden;
+      if (hidden || questions || loading || Date.now() < retryAt || byId("lobbyView").style.display === "none") return;
+      loading = request("/api/one-move");
+      renderLobby();
+      try {
+        const data = await loading;
+        questions = data.questions;
+        answers = data.answers;
+      } catch {
+        retryAt = Date.now() + 15000;
+      } finally {
+        loading = null;
+        renderLobby();
+      }
+    }
 
     function render() {
       heading.textContent = ui().title;
@@ -218,39 +291,33 @@
         const ballot = makeBallot(item, answers[item.id], async answer => {
           const result = await request(`/api/one-move/${item.id}`, answer);
           answers[item.id] = result.answer;
+          renderLobby();
         });
         body.append(element("h3", title(item)), element("p", ui().prompt), positionBoard(item),
                     previousMoves(item), ballot);
       }
       dialog.scrollTop = 0;
     }
-    opener.textContent = ui().title;
-    opener.addEventListener("click", async () => {
-      selected = null;
-      back.hidden = true;
+    function openQuestion(item) {
+      selected = item;
       back.setAttribute("aria-label", ui().back);
       byId("oneMoveClose").setAttribute("aria-label", ui().close);
-      heading.textContent = ui().title;
-      body.replaceChildren(element("p", ui().loading));
+      render();
       dialog.showModal();
-      const current = ++revision;
-      try {
-        const data = await request("/api/one-move");
-        if (current !== revision || !dialog.open) return;
-        questions = data.questions;
-        answers = data.answers;
-        render();
-      } catch (error) {
-        if (current === revision && dialog.open) body.replaceChildren(element("p", error.message));
-      }
-    });
+      if (item) back.focus({preventScroll:true});
+    }
+
+    opener.addEventListener("click", () => openQuestion(null));
+    inspect.addEventListener("click", () => openQuestion(previewItem));
     back.addEventListener("click", () => {
       selected = null;
       render();
       body.querySelector("button")?.focus({preventScroll:true});
     });
-    dialog.addEventListener("close", () => { revision += 1; });
-    window.addEventListener("goita-language-change", () => { opener.textContent = ui().title; });
+    window.addEventListener("goita-language-change", () => {
+      if (questions || loading || retryAt) renderLobby();
+    });
+    window.goitaOneMove = {syncLobby};
   }
 
   const selector = byId("oneMoveAdminQuestion");

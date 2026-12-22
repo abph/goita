@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="stylesheet" href="/static/survey.css?v=20260919a" />
-  <link rel="stylesheet" href="/static/public-kifu.css?v=20261211byline" />
-  <link rel="stylesheet" href="/static/one-move.css?v=1" />
-  <script defer src="/static/one-move.js?v=1"></script>
+  <link rel="stylesheet" href="/static/public-kifu.css?v=20261221one-move" />
+  <link rel="stylesheet" href="/static/one-move.css?v=2" />
+  <script defer src="/static/one-move.js?v=2"></script>
   <link rel="stylesheet" href="/static/lobby-hall.css?v=20261211social" />
   <link rel="stylesheet" href="/static/broadcast.css?v=20261211" />
   <title>そろうごいた</title>
@@ -5912,23 +5912,20 @@
         </div>
        </div>
       </div>
-      <section id="lobbyCommunityKifu" aria-labelledby="lobbyCommunityKifuTitle" hidden>
-        <h3 id="lobbyCommunityKifuTitle">みんなの棋譜</h3>
-        <div class="lobby-kifu-content" hidden>
-          <div class="lobby-kifu-preview">
-            <div id="lobbyKifuBoard" class="research-kifu-board" aria-label="棋譜の盤面"></div>
-            <button id="lobbyKifuInspect" type="button" aria-label="棋譜を見る" aria-haspopup="dialog" aria-controls="publicKifuDialog"></button>
+      <section id="lobbyCommunityOneMove" aria-labelledby="lobbyOneMoveTitle" data-i18n-ignore hidden>
+        <h3 id="lobbyOneMoveTitle">みんなの一手</h3>
+        <div id="lobbyOneMoveContent" hidden>
+          <div class="lobby-one-move-preview">
+            <div id="lobbyOneMoveBoard"></div>
+            <button id="lobbyOneMoveInspect" type="button" aria-label="問題を開く" aria-haspopup="dialog" aria-controls="oneMoveDialog"></button>
           </div>
-          <div class="lobby-kifu-options">
-            <div id="lobbyKifuChoices"></div>
-            <button id="lobbyKifuAll" type="button" aria-haspopup="dialog" aria-controls="publicKifuDialog">一覧を見る</button>
+          <div class="lobby-one-move-options">
+            <div id="lobbyOneMoveChoices"></div>
+            <button id="lobbyOneMoveOpen" type="button" aria-haspopup="dialog" aria-controls="oneMoveDialog">一覧を見る</button>
           </div>
         </div>
-        <p id="lobbyKifuStatus" role="status"></p>
+        <p id="lobbyOneMoveStatus" role="status"></p>
       </section>
-      <div class="one-move-lobby-entry" data-i18n-ignore>
-        <button id="lobbyOneMoveOpen" type="button" aria-haspopup="dialog" aria-controls="oneMoveDialog">みんなの一手</button>
-      </div>
      </div>
 
      <div id="lobbyPrivateRoomsSection" class="lobby-room-panel" role="tabpanel" aria-labelledby="lobbyPrivateRoomsTab" hidden>
@@ -12942,7 +12939,7 @@ async function fetchRoomList() {
             }
         });
         lobbyRoomPages(!!latestGatheringEvent?.enabled);
-        window.goitaPublicKifu?.syncLobby?.(!!latestGatheringEvent?.enabled);
+        window.goitaOneMove?.syncLobby(!!latestGatheringEvent?.enabled);
         renderLobbyPublicPixelBoards();
 
     } catch (e) {
@@ -20760,7 +20757,7 @@ window.addEventListener("load", async ()=>{
 });
 </script>
 <script src="/static/broadcast.js?v=20261211seats"></script>
-<script src="/static/public-kifu.js?v=20261211byline"></script>
+<script src="/static/public-kifu.js?v=20261221one-move"></script>
 <script src="/static/vrcSoloCoop.js?v=20261021mixed"></script>
 </body>
 </html>
