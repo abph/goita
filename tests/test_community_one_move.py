@@ -39,11 +39,6 @@ def test_four_fixed_questions_have_only_the_decision_board():
         assert item["covered"] == {turn: full["covered"][turn]}
         assert item["board"] == full["board"]
         assert item["history"] == full["history"]
-        response = client.get(f"/api/one-move/{item['id']}/hidden-pieces")
-        assert response.headers["cache-control"] == "no-store"
-        assert response.json() == {
-            key: {seat: full[key][seat] for seat in "ABCD" if seat != turn} for key in ("hands", "covered")
-        }
     assert client.get("/admin/api/one-move").status_code == 401
 
 
@@ -62,12 +57,15 @@ def test_guest_ballot_updates_and_admin_results_are_private(tmp_path):
     second = TestClient(app, base_url="https://testserver", headers=ORIGIN)
     path = "/api/one-move/ai2-42-3"
     public_path = f"{path}/results"
+    hidden_path = f"{path}/hidden-pieces"
     admin_path = "/admin/api/one-move/ai2-42-3"
     assert first.get(public_path).status_code == 403
+    assert first.get(hidden_path).status_code == 403
     layout = first.get("/api/one-move")
     assert "HttpOnly" in layout.headers["set-cookie"]
     assert layout.headers["cache-control"] == "no-store"
     assert first.get(public_path).status_code == 403
+    assert first.get(hidden_path).status_code == 403
     assert first.post(path, json={"choice": "invalid"}).status_code == 400
     assert first.post(path, json={"choice": "pass-pass", "reason": "a" * 601}).status_code == 422
     assert first.post(path, json={"choice": "pass-pass"}, headers={"Origin": "https://other.example"}).status_code == 403
@@ -75,9 +73,18 @@ def test_guest_ballot_updates_and_admin_results_are_private(tmp_path):
 
     assert first.post(path, json={"choice": "pass-pass", "reason": "  しを残す  "}).json()["answer"]["reason"] == "しを残す"
     assert first.get("/api/one-move").json()["answers"]["ai2-42-3"] == {"choice": "pass-pass", "reason": "しを残す"}
+    revealed = first.get(hidden_path)
+    assert revealed.status_code == 200
+    assert revealed.headers["cache-control"] == "no-store"
+    full = QUESTIONS["ai2-42-3"]
+    assert revealed.json() == {
+        key: {seat: full[key][seat] for seat in "ACD"} for key in ("hands", "covered")
+    }
     assert second.get("/api/one-move").json()["answers"] == {}
     assert second.get(public_path).status_code == 403
+    assert second.get(hidden_path).status_code == 403
     assert first.get("/api/one-move/ai2-34-3/results").status_code == 403
+    assert first.get("/api/one-move/ai2-34-3/hidden-pieces").status_code == 403
     assert second.post(path, json={"choice": "pass-pass"}).status_code == 200
     assert first.get(admin_path).status_code == 401
     assert first.post(path, json={"choice": "1-2", "reason": "先に攻める"}).status_code == 200

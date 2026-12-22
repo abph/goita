@@ -11,7 +11,7 @@
   const copy = {
     ja: {
       title:"みんなの一手", note:"※ ごいたAIがよりよい一手を選べるよう、みなさんの意見を集めています。「みんなの一手」で選んだ手や、その理由を、AIの判断基準を見直す参考にします。",
-      prompt:"この手駒の配置なら、あなたはどう打ちますか？", board:"判断直前の盤面", history:"ここまでの手順",
+      board:"判断直前の盤面", history:"ここまでの手順",
       attack:"攻め駒", receive:"受けるかパスするか", block:"伏せ駒", pass:"パス", hidden:"伏せる", dealer:"親",
       choose:"選択してください", reason:"理由（任意）", send:"回答を送る", update:"回答を更新する",
       saved:"回答を保存しました。", answered:"回答済み", error:"通信に失敗しました。", loading:"読み込んでいます。", back:"一覧に戻る", close:"閉じる",
@@ -22,7 +22,7 @@
     },
     en: {
       title:"Your Goita Move", note:"Help our Goita AI choose better moves. We use your choices and reasons when reviewing how the AI makes decisions.",
-      prompt:"How would you play with these hands?", board:"Board before the decision", history:"Moves so far",
+      board:"Board before the decision", history:"Moves so far",
       attack:"Attack piece", receive:"Receive or pass", block:"Piece to hide", pass:"Pass", hidden:"Hide a piece", dealer:"Dealer",
       choose:"Choose an option", reason:"Reason (optional)", send:"Submit answer", update:"Update answer",
       saved:"Answer saved.", answered:"Answered", error:"Could not connect.", loading:"Loading…", back:"Back to list", close:"Close",
@@ -34,7 +34,7 @@
     },
     zh: {
       title:"大家的一手", note:"欢迎分享你的下法，帮助ごいた AI 选择更好的走法。你的选择和理由将用于改进 AI 的判断标准。",
-      prompt:"看到这样的手牌，你会怎么下？", board:"出手前的棋盘", history:"此前的走法",
+      board:"出手前的棋盘", history:"此前的走法",
       attack:"进攻棋子", receive:"接棋或跳过", block:"伏棋", pass:"跳过", hidden:"伏一枚棋", dealer:"庄家",
       choose:"请选择", reason:"理由（选填）", send:"提交回答", update:"更新回答",
       saved:"回答已保存。", answered:"已回答", error:"连接失败。", loading:"正在加载…", back:"返回列表", close:"关闭",
@@ -329,6 +329,7 @@
     function answerBoard(item) {
       const board = element("div");
       board.id = "oneMoveAnswerBoard";
+      board.tabIndex = -1;
       const toggle = element("button");
       toggle.type = "button";
       toggle.setAttribute("aria-controls", board.id);
@@ -351,7 +352,7 @@
       }
 
       toggle.addEventListener("click", async () => {
-        if (toggle.disabled) return;
+        if (tools.hidden || toggle.disabled) return;
         if (!showOthers && !otherPieces) {
           toggle.disabled = true;
           status.textContent = ui().loading;
@@ -367,12 +368,15 @@
         }
         showOthers = !showOthers;
         renderBoard();
+        if (dialog.open && board.isConnected) {
+          board.focus({preventScroll: true});
+          const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+          board.scrollIntoView({behavior, block: "start"});
+        }
       });
 
       renderBoard();
-      const panel = element("div");
-      panel.append(board, tools);
-      return panel;
+      return {board, tools};
     }
 
     function render() {
@@ -397,6 +401,8 @@
         body.append(element("p", ui().note), list);
       } else {
         const item = selected;
+        const {board, tools} = answerBoard(item);
+        tools.hidden = !answers[item.id];
         const summary = element("section", null, "one-move-vote-summary");
         summary.hidden = true;
         const ballot = makeBallot(item, answers[item.id], async answer => {
@@ -404,9 +410,9 @@
           answers[item.id] = result.answer;
           renderLobby();
           void loadVoteSummary(item, summary);
+          tools.hidden = false;
         });
-        body.append(element("h3", title(item)), element("p", ui().prompt), answerBoard(item),
-                    previousMoves(item), ballot, summary);
+        body.append(element("h3", title(item)), board, ballot, summary, tools);
         if (answers[item.id]) void loadVoteSummary(item, summary);
       }
       dialog.scrollTop = 0;

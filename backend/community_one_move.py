@@ -84,14 +84,23 @@ class OneMoveStore:
             """, (question,))
         }
 
+    @staticmethod
+    def _has_answer(db, question: str, voter: str):
+        return db.execute("""
+            SELECT 1 FROM community_one_move_answers WHERE question = ? AND voter = ?
+        """, (question, voter)).fetchone() is not None
+
+    def has_answer(self, question: str, voter: str):
+        if not self.path.exists():
+            return False
+        with self.connect() as db:
+            return self._has_answer(db, question, voter)
+
     def answered_counts(self, question: str, voter: str):
         if not self.path.exists():
             return None
         with self.connect() as db:
-            answered = db.execute("""
-                SELECT 1 FROM community_one_move_answers WHERE question = ? AND voter = ?
-            """, (question, voter)).fetchone()
-            if answered:
+            if self._has_answer(db, question, voter):
                 return self._counts(db, question)
         return None
 
@@ -140,6 +149,9 @@ def create_one_move_router(data_dir: Path, require_admin):
     def hidden_pieces(question_id: str, request: Request, response: Response):
         require_member_origin(request)
         question = position(question_id)
+        voter = request.cookies.get(VOTER_COOKIE, "")
+        if not VOTER_KEY.fullmatch(voter) or not store.has_answer(question_id, voter):
+            raise HTTPException(403, "この問題に回答すると、他のプレイヤーの手駒と伏せ駒を見られます。")
         response.headers["Cache-Control"] = "no-store"
         other_seats = [seat for seat in question["hands"] if seat != question["turn"]]
         return {
