@@ -126,7 +126,26 @@ def create_one_move_router(data_dir: Path, require_admin):
             voter = uuid4().hex
             response.set_cookie(VOTER_COOKIE, voter, path="/api/one-move", httponly=True,
                                 secure=request.url.scheme == "https", samesite="lax", max_age=365 * 86400)
-        return {"questions": list(QUESTIONS.values()), "answers": store.own_answers(voter)}
+        public_questions = []
+        for item in QUESTIONS.values():
+            turn = item["turn"]
+            public_questions.append({
+                **item,
+                "hands": {turn: item["hands"][turn]},
+                "covered": {turn: item["covered"][turn]},
+            })
+        return {"questions": public_questions, "answers": store.own_answers(voter)}
+
+    @router.get("/api/one-move/{question_id}/hidden-pieces")
+    def hidden_pieces(question_id: str, request: Request, response: Response):
+        require_member_origin(request)
+        question = position(question_id)
+        response.headers["Cache-Control"] = "no-store"
+        other_seats = [seat for seat in question["hands"] if seat != question["turn"]]
+        return {
+            "hands": {seat: question["hands"][seat] for seat in other_seats},
+            "covered": {seat: question["covered"][seat] for seat in other_seats},
+        }
 
     @router.post("/api/one-move/{question_id}")
     def answer(question_id: str, data: Answer, request: Request, response: Response):
@@ -165,6 +184,6 @@ def create_one_move_router(data_dir: Path, require_admin):
         require_member_origin(request)
         require_admin(request)
         response.headers["Cache-Control"] = "no-store"
-        return {"questions": list(QUESTIONS.values())}
+        return {"questions": [{key: value for key, value in item.items() if key != "covered"} for item in QUESTIONS.values()]}
 
     return router

@@ -16,6 +16,7 @@
       choose:"選択してください", reason:"理由（任意）", send:"回答を送る", update:"回答を更新する",
       saved:"回答を保存しました。", answered:"回答済み", error:"通信に失敗しました。", loading:"読み込んでいます。", back:"一覧に戻る", close:"閉じる",
       all:"一覧を見る", open:"問題を開く", empty:"公開中の問題はありません。",
+      showOthers:"他のプレイヤーの手駒を表示する", hideOthers:"他のプレイヤーの手駒を隠す",
       voteSummary:"みんなの回答", totalVotes:count => `回答数 ${count}件`, votes:count => `${count}票`,
       attacked:piece => `${piece}で攻める`, received:piece => `${piece}で受ける`, covered:piece => `${piece}を伏せる`,
     },
@@ -26,6 +27,7 @@
       choose:"Choose an option", reason:"Reason (optional)", send:"Submit answer", update:"Update answer",
       saved:"Answer saved.", answered:"Answered", error:"Could not connect.", loading:"Loading…", back:"Back to list", close:"Close",
       all:"View all", open:"Open question", empty:"No questions are available.",
+      showOthers:"Show the other players’ hands", hideOthers:"Hide the other players’ hands",
       voteSummary:"Community responses", totalVotes:count => `${count} ${count === 1 ? "response" : "responses"}`,
       votes:count => `${count} ${count === 1 ? "vote" : "votes"}`,
       attacked:piece => `Attack with ${piece}`, received:piece => `Receive with ${piece}`, covered:piece => `Hide ${piece}`,
@@ -37,6 +39,7 @@
       choose:"请选择", reason:"理由（选填）", send:"提交回答", update:"更新回答",
       saved:"回答已保存。", answered:"已回答", error:"连接失败。", loading:"正在加载…", back:"返回列表", close:"关闭",
       all:"查看列表", open:"打开题目", empty:"暂无公开题目。",
+      showOthers:"显示其他玩家的手牌", hideOthers:"隐藏其他玩家的手牌",
       voteSummary:"大家的回答", totalVotes:count => `共 ${count} 份回答`, votes:count => `${count} 票`,
       attacked:piece => `用${piece}进攻`, received:piece => `用${piece}接棋`, covered:piece => `伏下${piece}`,
     },
@@ -78,9 +81,11 @@
         hand.style.gridArea = side.area;
         const label = `${seat === item.turn ? "▶ " : ""}${seat}${seat === item.dealer ? ` · ${ui().dealer}` : ""}`;
         hand.append(element("strong", label));
-        const cards = element("div", null, "one-move-hand-cards");
-        item.hands[seat].forEach(piece => cards.append(element("span", pieces[piece])));
-        hand.append(cards);
+        if (item.hands[seat]) {
+          const cards = element("div", null, "one-move-hand-cards");
+          item.hands[seat].forEach(piece => cards.append(element("span", pieces[piece])));
+          hand.append(cards);
+        }
         layout.append(hand);
       }
       for (const type of ["receive","attack"]) {
@@ -89,8 +94,12 @@
           const piece = type === "attack" ? entry.piece : entry;
           const slot = element("div", null, "one-move-slot");
           slot.style.gridArea = `${row} / ${column}`;
-          const tile = element("span", pieces[piece], piece ? "one-move-tile" : "one-move-tile facedown");
-          if (!piece) tile.setAttribute("aria-label", ui().hidden);
+          const label = pieces[piece ?? item.covered?.[seat]?.[index]];
+          const tile = element("span", label, piece ? "one-move-tile" : "one-move-tile facedown");
+          if (!piece) {
+            tile.setAttribute("role", "img");
+            tile.setAttribute("aria-label", label ? ui().covered(label) : ui().hidden);
+          }
           tile.style.transform = `rotate(${side.angle}deg)`;
           slot.append(tile);
           board.append(slot);
@@ -317,6 +326,55 @@
       }
     }
 
+    function answerBoard(item) {
+      const board = element("div");
+      board.id = "oneMoveAnswerBoard";
+      const toggle = element("button");
+      toggle.type = "button";
+      toggle.setAttribute("aria-controls", board.id);
+      const status = element("p");
+      status.setAttribute("role", "status");
+      const tools = element("div", null, "one-move-board-tools");
+      tools.append(toggle, status);
+      let otherPieces;
+      let showOthers = false;
+
+      function renderBoard() {
+        const displayed = showOthers ? {
+          ...item,
+          hands: {...item.hands, ...otherPieces.hands},
+          covered: {...item.covered, ...otherPieces.covered},
+        } : item;
+        board.replaceChildren(positionBoard(displayed, {showDecision: true}));
+        toggle.textContent = showOthers ? ui().hideOthers : ui().showOthers;
+        toggle.setAttribute("aria-expanded", String(showOthers));
+      }
+
+      toggle.addEventListener("click", async () => {
+        if (toggle.disabled) return;
+        if (!showOthers && !otherPieces) {
+          toggle.disabled = true;
+          status.textContent = ui().loading;
+          try {
+            otherPieces = await request(`/api/one-move/${item.id}/hidden-pieces`);
+            status.textContent = "";
+          } catch (error) {
+            status.textContent = error.message;
+            return;
+          } finally {
+            toggle.disabled = false;
+          }
+        }
+        showOthers = !showOthers;
+        renderBoard();
+      });
+
+      renderBoard();
+      const panel = element("div");
+      panel.append(board, tools);
+      return panel;
+    }
+
     function render() {
       heading.textContent = ui().title;
       back.hidden = !selected;
@@ -347,7 +405,7 @@
           renderLobby();
           void loadVoteSummary(item, summary);
         });
-        body.append(element("h3", title(item)), element("p", ui().prompt), positionBoard(item, {showDecision: true}),
+        body.append(element("h3", title(item)), element("p", ui().prompt), answerBoard(item),
                     previousMoves(item), ballot, summary);
         if (answers[item.id]) void loadVoteSummary(item, summary);
       }

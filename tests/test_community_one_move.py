@@ -11,18 +11,39 @@ ORIGIN = {"X-Goita-Member": "1", "Origin": "https://testserver"}
 def test_four_fixed_questions_have_only_the_decision_board():
     assert list(QUESTIONS) == ["ai2-42-3", "ai2-43-2", "ai2-23-1", "ai2-34-3"]
     for question in QUESTIONS.values():
-        assert set(question) == {"id", "title", "turn", "dealer", "mode", "target", "hands", "board", "history", "choices"}
+        assert set(question) == {
+            "id", "title", "turn", "dealer", "mode", "target", "hands", "board", "covered", "history", "choices",
+        }
         assert set(question["hands"]) == set("ABCD")
         assert set(question["board"]) == set("ABCD")
         assert set(question["title"]) == {"ja", "en", "zh"}
         assert len(question["choices"]) == len({choice["id"] for choice in question["choices"]})
         assert all(block is None for _, kind, block, _ in question["history"] if kind == "attack_after_block")
+        assert set(question["covered"]) == set("ABCD")
+        for seat, covered in question["covered"].items():
+            assert set(covered) == {
+                str(index) for index, piece in enumerate(question["board"][seat]["receive"]) if piece is None
+            }
+            assert set(covered.values()) <= set("123456789")
         assert sum(len(hand) for hand in question["hands"].values()) == 32 - sum(
             len(row["receive"]) + len(row["attack"]) for row in question["board"].values()
         )
     assert {"pass-pass", "2-9"} <= {choice["id"] for choice in QUESTIONS["ai2-34-3"]["choices"]}
     client = TestClient(app_module.app, base_url="https://testserver", headers=ORIGIN)
-    assert len(client.get("/api/one-move").json()["questions"]) == 4
+    public_questions = client.get("/api/one-move").json()["questions"]
+    assert len(public_questions) == 4
+    for item in public_questions:
+        full = QUESTIONS[item["id"]]
+        turn = item["turn"]
+        assert item["hands"] == {turn: full["hands"][turn]}
+        assert item["covered"] == {turn: full["covered"][turn]}
+        assert item["board"] == full["board"]
+        assert item["history"] == full["history"]
+        response = client.get(f"/api/one-move/{item['id']}/hidden-pieces")
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {
+            key: {seat: full[key][seat] for seat in "ABCD" if seat != turn} for key in ("hands", "covered")
+        }
     assert client.get("/admin/api/one-move").status_code == 401
 
 

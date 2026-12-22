@@ -8,6 +8,7 @@
     "target": "1",
     "hands": {"A": ["1", "1", "2", "4", "5", "9"], "B": ["1", "2", "4", "8"], "C": ["1", "1", "1", "1", "3", "3", "3", "4"], "D": ["1", "2", "3", "4", "6", "6", "7", "7"]},
     "board": {"A": {"receive": ["5"], "attack": [{"piece": "1", "number": 3}]}, "B": {"receive": [null, null], "attack": [{"piece": "2", "number": 1}, {"piece": "5", "number": 2}]}, "C": {"receive": [], "attack": []}, "D": {"receive": [], "attack": []}},
+    "covered": {"A": {}, "B": {"0": "5", "1": "1"}, "C": {}, "D": {}},
     "history": [["B", "attack_after_block", null, "2"], ["C", "pass", null, null], ["D", "pass", null, null], ["A", "pass", null, null], ["B", "attack_after_block", null, "5"], ["C", "pass", null, null], ["D", "pass", null, null], ["A", "receive", "5", null], ["A", "attack", null, "1"]],
     "choices": [{"id": "1-2", "first": "1", "attack": "2"}, {"id": "1-4", "first": "1", "attack": "4"}, {"id": "pass-pass", "first": "pass", "attack": null}]
   },
@@ -20,6 +21,7 @@
     "target": null,
     "hands": {"A": ["1", "2", "3", "5"], "B": ["1", "2", "3", "3", "4", "5"], "C": ["1", "1", "1", "2", "4", "5"], "D": ["2", "4", "4", "5"]},
     "board": {"A": {"receive": [null, null], "attack": [{"piece": "6", "number": 1}, {"piece": "6", "number": 2}]}, "B": {"receive": ["1"], "attack": [{"piece": "3", "number": 6}]}, "C": {"receive": ["9"], "attack": [{"piece": "1", "number": 5}]}, "D": {"receive": ["8", null], "attack": [{"piece": "7", "number": 3}, {"piece": "7", "number": 4}]}},
+    "covered": {"A": {"0": "1", "1": "1"}, "B": {}, "C": {}, "D": {"1": "1"}},
     "history": [["A", "attack_after_block", null, "6"], ["B", "pass", null, null], ["C", "pass", null, null], ["D", "pass", null, null], ["A", "attack_after_block", null, "6"], ["B", "pass", null, null], ["C", "pass", null, null], ["D", "receive", "8", null], ["D", "attack", null, "7"], ["A", "pass", null, null], ["B", "pass", null, null], ["C", "pass", null, null], ["D", "attack_after_block", null, "7"], ["A", "pass", null, null], ["B", "pass", null, null], ["C", "receive", "9", null], ["C", "attack", null, "1"], ["D", "pass", null, null], ["A", "pass", null, null], ["B", "receive", "1", null], ["B", "attack", null, "3"], ["C", "pass", null, null], ["D", "pass", null, null], ["A", "pass", null, null]],
     "choices": [{"id": "1-2", "first": "1", "attack": "2"}, {"id": "1-3", "first": "1", "attack": "3"}, {"id": "1-4", "first": "1", "attack": "4"}, {"id": "1-5", "first": "1", "attack": "5"}, {"id": "2-1", "first": "2", "attack": "1"}, {"id": "2-3", "first": "2", "attack": "3"}, {"id": "2-4", "first": "2", "attack": "4"}, {"id": "2-5", "first": "2", "attack": "5"}, {"id": "3-1", "first": "3", "attack": "1"}, {"id": "3-2", "first": "3", "attack": "2"}, {"id": "3-3", "first": "3", "attack": "3"}, {"id": "3-4", "first": "3", "attack": "4"}, {"id": "3-5", "first": "3", "attack": "5"}, {"id": "4-1", "first": "4", "attack": "1"}, {"id": "4-2", "first": "4", "attack": "2"}, {"id": "4-3", "first": "4", "attack": "3"}, {"id": "4-5", "first": "4", "attack": "5"}, {"id": "5-1", "first": "5", "attack": "1"}, {"id": "5-2", "first": "5", "attack": "2"}, {"id": "5-3", "first": "5", "attack": "3"}, {"id": "5-4", "first": "5", "attack": "4"}]
   },
@@ -32,6 +34,7 @@
     "target": null,
     "hands": {"A": ["2", "2", "3", "5"], "B": ["1", "1", "3", "3", "4", "6"], "C": ["2", "4", "4", "5", "9"], "D": ["1", "3", "4", "6"]},
     "board": {"A": {"receive": ["1", null], "attack": [{"piece": "7", "number": 2}, {"piece": "7", "number": 3}]}, "B": {"receive": ["5"], "attack": [{"piece": "1", "number": 6}]}, "C": {"receive": ["1", "1"], "attack": [{"piece": "5", "number": 5}]}, "D": {"receive": [null, "8"], "attack": [{"piece": "1", "number": 1}, {"piece": "1", "number": 4}]}},
+    "covered": {"A": {"1": "2"}, "B": {}, "C": {}, "D": {"0": "1"}},
     "history": [["D", "attack_after_block", null, "1"], ["A", "receive", "1", null], ["A", "attack", null, "7"], ["B", "pass", null, null], ["C", "pass", null, null], ["D", "pass", null, null], ["A", "attack_after_block", null, "7"], ["B", "pass", null, null], ["C", "pass", null, null], ["D", "receive", "8", null], ["D", "attack", null, "1"], ["A", "pass", null, null], ["B", "pass", null, null], ["C", "receive", "1", null], ["C", "attack", null, "5"], ["D", "pass", null, null], ["A", "pass", null, null], ["B", "receive", "5", null], ["B", "attack", null, "1"], ["C", "receive", "1", null]],
     "choices": [{"id": "play-2", "first": null, "attack": "2"}, {"id": "play-4", "first": null, "attack": "4"}, {"id": "play-5", "first": null, "attack": "5"}, {"id": "play-9", "first": null, "attack": "9"}]
   },
@@ -44,6 +47,7 @@
     "target": "2",
     "hands": {"A": ["1", "1", "1", "1", "2", "4", "5", "7"], "B": ["1", "1", "1", "2", "3", "3"], "C": ["1", "2", "4", "9"], "D": ["1", "3", "4", "4", "5", "7"]},
     "board": {"A": {"receive": [], "attack": []}, "B": {"receive": ["8"], "attack": [{"piece": "2", "number": 4}]}, "C": {"receive": ["5", null], "attack": [{"piece": "6", "number": 2}, {"piece": "6", "number": 3}]}, "D": {"receive": [null], "attack": [{"piece": "5", "number": 1}]}},
+    "covered": {"A": {}, "B": {}, "C": {"1": "1"}, "D": {"0": "3"}},
     "history": [["D", "attack_after_block", null, "5"], ["A", "pass", null, null], ["B", "pass", null, null], ["C", "receive", "5", null], ["C", "attack", null, "6"], ["D", "pass", null, null], ["A", "pass", null, null], ["B", "pass", null, null], ["C", "attack_after_block", null, "6"], ["D", "pass", null, null], ["A", "pass", null, null], ["B", "receive", "8", null], ["B", "attack", null, "2"]],
     "choices": [{"id": "2-1", "first": "2", "attack": "1"}, {"id": "2-4", "first": "2", "attack": "4"}, {"id": "2-9", "first": "2", "attack": "9"}, {"id": "pass-pass", "first": "pass", "attack": null}]
   }

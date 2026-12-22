@@ -112,7 +112,7 @@
   font-weight: 700;
   line-height: 1;
 }
-.one-move-tile.facedown { background: #b87f4d; }
+.one-move-tile.facedown { background: #b87f4d; color: #583a25; }
 .one-move-tile.is-decision {
   position: relative;
   isolation: isolate;
@@ -166,6 +166,8 @@
   font-weight: 700;
   line-height: 1;
 }
+.one-move-board-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.one-move-board-tools button, .one-move-board-tools p { margin: 0; }
 .one-move-question-list { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .one-move-question-list li { display: flex; align-items: center; gap: 8px; }
 .one-move-question-list button { flex: 1; text-align: left; margin: 0; }
