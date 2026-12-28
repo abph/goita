@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
@@ -19,11 +20,12 @@ def test_language_switcher_and_translation_runtime_are_loaded() -> None:
     assert "setSiteLanguage('en')" in html
     assert "openSiteInfo('support')" in html
     assert '"https://vrcgoita.com/support/"' in html
-    assert '<script src="/static/i18n-en.js?v=20261215neural"></script>' in html
-    assert '<script src="/static/i18n.js?v=20261215neural"></script>' in html
+    assert re.search(r'<script src="/static/i18n-en\.js\?v=[^"]+"></script>', html)
+    assert re.search(r'<script src="/static/i18n\.js\?v=[^"]+"></script>', html)
     for label in ("一覧を見る", "前の公開部屋を表示", "次の公開部屋を表示", "着席中のプレイヤーがいます",
                   "みどころの駒（任意）", "選択解除", "説明（任意・300文字まで）", "見どころのタイトル",
-                  "投稿者", "匿名", "匿名を希望する", "匿名でも、あなたの席は盤面の下に表示されます。"):
+                  "投稿者", "匿名", "匿名を希望する", "匿名でも、あなたの席は盤面の下に表示されます。",
+                  "確定で一巡するときの専用演出"):
         assert f'"{label}"' in i18n_en
         assert f'"{label}"' in i18n
     for source in ("参加した局の棋譜をサーバーに自動保存する", "初めての棋譜を保存しました！", "棋譜ライブラリを見る",

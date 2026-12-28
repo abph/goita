@@ -6581,6 +6581,9 @@
               <label><input type="checkbox" id="lobbyCheckEnableEffects" style="width:auto;"> 必殺技（かかりごたえ等）の演出を有効にする</label>
             </div>
             <div class="settings-row">
+              <label><input type="checkbox" id="lobbyCheckEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出</label>
+            </div>
+            <div class="settings-row">
               <label><input type="checkbox" id="lobbyCheckShowAiThinkingBreakdown" style="width:auto;"> AIの思考時間の内訳を表示する</label>
             </div>
             <div class="settings-row">
@@ -6755,6 +6758,9 @@
           </div>
           <div class="settings-row">
             <label><input type="checkbox" id="checkEnableEffects" style="width:auto;"> 必殺技（かかりごたえ等）の演出を有効にする</label>
+          </div>
+          <div class="settings-row">
+            <label><input type="checkbox" id="checkEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出</label>
           </div>
           <div class="settings-row">
             <label><input type="checkbox" id="checkShowAiThinkingBreakdown" style="width:auto;"> AIの思考時間の内訳を表示する</label>
@@ -7698,8 +7704,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261215neural"></script>
-<script src="/static/i18n.js?v=20261215neural"></script>
+<script src="/static/i18n-en.js?v=20261215cycle"></script>
+<script src="/static/i18n.js?v=20261215cycle"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -9733,6 +9739,7 @@ function loadPersonalSettings() {
             playerTag: normalizePlayerTag(saved.playerTag),
             playerIcon: normalizePlayerIcon(saved.playerIcon),
             enableEffects: saved.enableEffects !== false,
+            enableForcedCycleEffects: saved.enableForcedCycleEffects !== false,
             enableSoundEffects: saved.enableSoundEffects !== false,
             pieceSound: ["notanomori", "standard"].includes(saved.pieceSound)
                 ? saved.pieceSound
@@ -9765,6 +9772,7 @@ function loadPersonalSettings() {
             playerTag: "",
             playerIcon: "",
             enableEffects: true,
+            enableForcedCycleEffects: true,
             enableSoundEffects: true,
             pieceSound: "notanomori",
             enableCVoice: false,
@@ -9933,6 +9941,7 @@ function syncLobbyPersonalSettingsControls() {
     updateLobbyMobileChatTransparencyDisplay(personalSettings.mobileChatTransparency);
     document.getElementById("lobbyChatNoticeVisibility").value = normalizeChatNoticeVisibility(personalSettings.chatNoticeVisibility);
     document.getElementById("lobbyCheckEnableEffects").checked = personalSettings.enableEffects !== false;
+    document.getElementById("lobbyCheckEnableForcedCycleEffects").checked = personalSettings.enableForcedCycleEffects !== false;
     document.getElementById("lobbyCheckEnableSoundEffects").checked = personalSettings.enableSoundEffects !== false;
     document.getElementById("lobbyPieceSoundChoice").value = personalSettings.pieceSound || "notanomori";
     document.getElementById("lobbyCheckEnableCVoice").checked = personalSettings.enableCVoice === true;
@@ -10091,6 +10100,7 @@ function saveLobbyPersonalSettings() {
         mobileChatTransparency: Math.max(0, Math.min(90, Number(document.getElementById("lobbyMobileChatTransparency").value) || 0)),
         chatNoticeVisibility: normalizeChatNoticeVisibility(document.getElementById("lobbyChatNoticeVisibility").value),
         enableEffects: document.getElementById("lobbyCheckEnableEffects").checked,
+        enableForcedCycleEffects: document.getElementById("lobbyCheckEnableForcedCycleEffects").checked,
         enableSoundEffects: document.getElementById("lobbyCheckEnableSoundEffects").checked,
         pieceSound: document.getElementById("lobbyPieceSoundChoice").value === "standard" ? "standard" : "notanomori",
         enableCVoice: document.getElementById("lobbyCheckEnableCVoice").checked,
@@ -10482,8 +10492,8 @@ const earlyForcedCycleLogKeys = new Set();
 const voiceSeat = "C";
 const effectSound = new Audio("/static/sounds/effect.mp3");
 const forcedCycleSounds = [
-    new Audio("/static/sounds/forced_cycle_1.wav"),
-    new Audio("/static/sounds/forced_cycle_2.wav"),
+    new Audio("/static/sounds/forced_cycle_1.wav?v=2"),
+    new Audio("/static/sounds/forced_cycle_2.wav?v=2"),
 ];
 let nextForcedCycleSound = 0;
 const winSound = new Audio("/static/sounds/win.mp3");
@@ -10662,6 +10672,7 @@ function playSound(audio){
         audio.currentTime = 0;
         const p = audio.play();
         if(p && typeof p.catch === "function") p.catch(() => {});
+        return p;
     }catch(e){}
 }
 
@@ -10702,7 +10713,9 @@ function playNewPieceSoundsAfterBoardRender(state, currentLogCount){
         entry.includes("[EFFECT:ou_agari]")
       );
       const nextEntryIsRoundFinished = /^Round finished\.|^Match finished!/.test(nextEntry);
-      if(!isPieceAction || hasVisibleEffect || nextEntryIsRoundFinished || entry.includes("[EFFECT:forced_cycle]")) continue;
+      const hasForcedCycle = entry.includes("[EFFECT:forced_cycle]");
+      const useForcedCycleFeedback = hasForcedCycle && personalSettings.enableForcedCycleEffects !== false;
+      if(!isPieceAction || (hasVisibleEffect && !hasForcedCycle) || nextEntryIsRoundFinished || useForcedCycleFeedback) continue;
 
       const key = pieceSoundLogKey(state, i, entry);
       if(earlyPieceSoundLogKeys.has(key)) continue;
@@ -10719,15 +10732,24 @@ function playEffectSound(){ playGameSound(effectSound); }
 function playWinSound(){ playGameSound(winSound); }
 function playPassSound(){ playGameSound(passSound); }
 function playForcedCycleFeedback({sound = true} = {}){
+    const room = gid;
+    const shakeBoard = () => {
+        if(room !== gid || personalSettings.enableForcedCycleEffects === false || personalSettings.enableEffects === false
+            || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        document.getElementById("board")?.closest(".board-wrap")?.animate?.(
+            [{translate: "0px"}, {translate: "2.5px"}, {translate: "-2.5px"}, {translate: "0px"}],
+            {duration: 150},
+        );
+    };
     if(sound && audioUnlocked && personalSettings.enableSoundEffects !== false){
-        playGameSound(forcedCycleSounds[nextForcedCycleSound]);
+        const playback = playSound(forcedCycleSounds[nextForcedCycleSound]);
         nextForcedCycleSound = (nextForcedCycleSound + 1) % forcedCycleSounds.length;
+        if(playback){
+            playback.then(shakeBoard, shakeBoard);
+            return;
+        }
     }
-    if(personalSettings.enableEffects === false || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    document.getElementById("board")?.closest(".board-wrap")?.animate?.(
-        [{translate: "0px"}, {translate: "2.5px"}, {translate: "-2.5px"}, {translate: "0px"}],
-        {duration: 150},
-    );
+    shakeBoard();
 }
 function playPieceSound(){
     playGameSound(pieceSounds[personalSettings.pieceSound] || pieceSounds.notanomori);
@@ -13161,6 +13183,7 @@ function syncPersonalSettingsControls() {
     updateMobileChatTransparencyDisplay(personalSettings.mobileChatTransparency);
     document.getElementById("chatNoticeVisibility").value = normalizeChatNoticeVisibility(personalSettings.chatNoticeVisibility);
     document.getElementById("checkEnableEffects").checked = personalSettings.enableEffects !== false;
+    document.getElementById("checkEnableForcedCycleEffects").checked = personalSettings.enableForcedCycleEffects !== false;
     document.getElementById("checkEnableSoundEffects").checked = personalSettings.enableSoundEffects !== false;
     document.getElementById("pieceSoundChoice").value = personalSettings.pieceSound || "notanomori";
     document.getElementById("checkEnableCVoice").checked = personalSettings.enableCVoice === true;
@@ -13515,6 +13538,7 @@ async function savePersonalSettings() {
         mobileChatTransparency: Math.max(0, Math.min(90, Number(document.getElementById("mobileChatTransparency").value) || 0)),
         chatNoticeVisibility: normalizeChatNoticeVisibility(document.getElementById("chatNoticeVisibility").value),
         enableEffects: document.getElementById("checkEnableEffects").checked,
+        enableForcedCycleEffects: document.getElementById("checkEnableForcedCycleEffects").checked,
         enableSoundEffects: document.getElementById("checkEnableSoundEffects").checked,
         pieceSound: document.getElementById("pieceSoundChoice").value === "standard" ? "standard" : "notanomori",
         enableCVoice: document.getElementById("checkEnableCVoice").checked,
@@ -18898,8 +18922,8 @@ function rememberImmediateFeedback(state){
   if(String(entry).startsWith(feedback.prefix)){
     const key = pieceSoundLogKey(state, feedback.index, entry);
     if(feedback.pass) earlyPassLogKeys.add(key);
-    if(feedback.sound) earlyPieceSoundLogKeys.add(key);
-    if(feedback.forcedCycle && String(entry).includes("[EFFECT:forced_cycle]")) earlyForcedCycleLogKeys.add(key);
+    if(feedback.sound || feedback.forcedCycle) earlyPieceSoundLogKeys.add(key);
+    if((feedback.sound || feedback.forcedCycle) && String(entry).includes("[EFFECT:forced_cycle]")) earlyForcedCycleLogKeys.add(key);
   }
   immediateActionFeedback = null;
 }
@@ -18911,7 +18935,8 @@ async function submitAction(actionObj, usedSlots = []){
   cancelAutomaticPass(true);
   const action = {...actionObj};
   const type = action.action_type;
-  const forcedCycle = (type === "attack" || type === "attack_after_block")
+  const forcedCycle = personalSettings.enableForcedCycleEffects !== false
+    && (type === "attack" || type === "attack_after_block")
     && base.forced_cycle_attacks?.includes(action.attack);
   const submission = {
     room: gid, seat: mySeat, phys: getSeatToPhys()[mySeat],
@@ -20512,7 +20537,8 @@ function processGameLogFeedback(state, currentLogCount){
       const hasDamadamaAgari = entry.includes("[EFFECT:damadama_agari]");
       const hasOuAgari = entry.includes("[EFFECT:ou_agari]");
       const hasForcedCycle = entry.includes("[EFFECT:forced_cycle]");
-      if (hasForcedCycle && !earlyForcedCycleLogKeys.has(pieceSoundLogKey(state, i, entry))) {
+      const useForcedCycleFeedback = hasForcedCycle && personalSettings.enableForcedCycleEffects !== false;
+      if (useForcedCycleFeedback && !earlyForcedCycleLogKeys.has(pieceSoundLogKey(state, i, entry))) {
         playForcedCycleFeedback({sound: shouldPlayLogAudio});
       }
       const personalEffectsEnabled = personalSettings.enableEffects !== false;
@@ -20551,7 +20577,8 @@ function processGameLogFeedback(state, currentLogCount){
       const pieceSoundWasPlayedEarly = earlyPieceSoundLogKeys.has(
         pieceSoundLogKey(state, i, entry)
       );
-      if (shouldPlayLogAudio && isPieceAction && !hasVisibleEffect && !hasForcedCycle && !nextEntryIsRoundFinished && !pieceSoundWasPlayedEarly) {
+      if (shouldPlayLogAudio && isPieceAction && (!hasVisibleEffect || hasForcedCycle) && !useForcedCycleFeedback
+          && !nextEntryIsRoundFinished && !pieceSoundWasPlayedEarly) {
         scheduleLogAnimation(playPieceSound, animDelay);
         animDelay += 160;
       }
