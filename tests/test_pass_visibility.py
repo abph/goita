@@ -27,3 +27,9 @@ def test_two_dimensional_pass_marker_survives_board_rerenders():
     assert "wrapper.dataset.passSeat" in animation_block
     assert '.pass-anim-wrapper[data-pass-seat=' in animation_block
     assert "setTimeout(() => wrapper.remove(), 2000);" in animation_block
+
+
+def test_rotated_pass_badge_cannot_expand_its_centering_grid():
+    wrapper_style = HTML.split(".pass-anim-wrapper {", 1)[1].split("}", 1)[0]
+    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr);" in wrapper_style
+    assert "place-items: center;" in wrapper_style
