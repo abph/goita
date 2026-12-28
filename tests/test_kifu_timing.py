@@ -64,6 +64,8 @@ def recorded_game(monkeypatch):
     monkeypatch.setattr(kifu_timing.time, "monotonic", lambda: now[0])
     for name in ("_handle_round_finish", "_schedule_ai_background_search"):
         monkeypatch.setattr(game_app, name, lambda *args: None)
+    # This fixture supplies its own intervals for each pass in the imported record.
+    monkeypatch.setattr(game_app, "_advance_public_one_lap", lambda _game, _state, _actor, action: action)
     kifu_timing.begin(game)
     intervals = [2.3, 32, 44]
     for index, row in enumerate(rows):

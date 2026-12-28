@@ -7813,6 +7813,7 @@ const GAME_LOG_EFFECT_LABELS = Object.freeze({
         baizuke: "倍付け",
         damadama_agari: "だまだま上がり",
         ou_agari: "王上がり",
+        forced_cycle: "一巡",
     },
     zh: {
         reach: "听牌",
@@ -7822,6 +7823,7 @@ const GAME_LOG_EFFECT_LABELS = Object.freeze({
         baizuke: "双倍",
         damadama_agari: "双王获胜",
         ou_agari: "王将获胜",
+        forced_cycle: "无人可接",
     },
 });
 
@@ -10478,6 +10480,7 @@ let audioUnlocked = false;
 const earlyPieceSoundLogKeys = new Set();
 const voiceSeat = "C";
 const effectSound = new Audio("/static/sounds/effect.mp3");
+const forcedCycleSound = new Audio("/static/sounds/forced_cycle.mp3");
 const winSound = new Audio("/static/sounds/win.mp3");
 const passSound = new Audio("/static/sounds/pass.mp3");
 const pieceSounds = {
@@ -10494,6 +10497,7 @@ const cVoiceAttack2Sound = new Audio("/static/sounds/voice_c_attack2.mp3");
 const cVoiceAttack3Sound = new Audio("/static/sounds/voice_c_attack3.mp3");
 const cVoiceWinSound = new Audio("/static/sounds/voice_c_win.mp3");
 effectSound.preload = "auto";
+forcedCycleSound.preload = "auto";
 winSound.preload = "auto";
 passSound.preload = "auto";
 Object.values(pieceSounds).forEach((audio) => { audio.preload = "auto"; });
@@ -10692,7 +10696,7 @@ function playNewPieceSoundsAfterBoardRender(state, currentLogCount){
         entry.includes("[EFFECT:ou_agari]")
       );
       const nextEntryIsRoundFinished = /^Round finished\.|^Match finished!/.test(nextEntry);
-      if(!isPieceAction || hasVisibleEffect || nextEntryIsRoundFinished) continue;
+      if(!isPieceAction || hasVisibleEffect || nextEntryIsRoundFinished || entry.includes("[EFFECT:forced_cycle]")) continue;
 
       const key = pieceSoundLogKey(state, i, entry);
       if(earlyPieceSoundLogKeys.has(key)) continue;
@@ -20466,9 +20470,14 @@ function processGameLogFeedback(state, currentLogCount){
         if(animationGeneration === logAnimationGeneration) fn();
       }, delay);
     };
+    let newestFeedbackIndex = currentLogCount - 1;
+    while (newestFeedbackIndex >= lastLogCount && state.log[newestFeedbackIndex].endsWith("[AUTO-CYCLE]")) {
+      newestFeedbackIndex -= 1;
+    }
     
     for (let i = lastLogCount; i < currentLogCount; i++) {
       const entry = state.log[i];
+      if (entry.endsWith("[AUTO-CYCLE]")) continue;
       
       const isPass = entry.match(/^([ABCD]): pass/);
       const isRoundFinished = /^Round finished\.|^Match finished!/.test(entry);
@@ -20480,14 +20489,17 @@ function processGameLogFeedback(state, currentLogCount){
       const hasBaizuke = entry.includes("[EFFECT:baizuke]");
       const hasDamadamaAgari = entry.includes("[EFFECT:damadama_agari]");
       const hasOuAgari = entry.includes("[EFFECT:ou_agari]");
+      const hasForcedCycle = entry.includes("[EFFECT:forced_cycle]");
+      if (shouldPlayLogAudio && hasForcedCycle) playGameSound(forcedCycleSound);
       const personalEffectsEnabled = personalSettings.enableEffects !== false;
+      const playSpecialEffectSound = shouldPlayLogAudio && !nextEntryIsRoundFinished && !hasForcedCycle;
       const hasVisibleEffect = personalEffectsEnabled && (hasKakarigotae || hasDamadama || hasReach || hasBaizuke || hasDamadamaAgari || hasOuAgari);
       const cVoiceKind = cAiVoiceForLogEntry(state, i, entry);
       const cAttackVoiceKind = nextEntryIsRoundFinished ? null : cAttackVoiceForLogEntry(state, i, entry);
       const cWinVoice = cWinsInLogEntry(state, entry);
       
       const seatMatch = entry.match(/^([ABCD]):/);
-      const isNewestLogEntry = i === currentLogCount - 1;
+      const isNewestLogEntry = i === newestFeedbackIndex;
       const shouldShowSpecialEffects = isNewestLogEntry || nextEntryIsRoundFinished || isRoundFinished;
 
       if (isPass) {
@@ -20515,35 +20527,35 @@ function processGameLogFeedback(state, currentLogCount){
       const pieceSoundWasPlayedEarly = earlyPieceSoundLogKeys.has(
         pieceSoundLogKey(state, i, entry)
       );
-      if (shouldPlayLogAudio && isPieceAction && !hasVisibleEffect && !nextEntryIsRoundFinished && !pieceSoundWasPlayedEarly) {
+      if (shouldPlayLogAudio && isPieceAction && !hasVisibleEffect && !hasForcedCycle && !nextEntryIsRoundFinished && !pieceSoundWasPlayedEarly) {
         scheduleLogAnimation(playPieceSound, animDelay);
         animDelay += 160;
       }
       
       if (personalEffectsEnabled && seatMatch && shouldShowSpecialEffects) {
           if (hasKakarigotae) {
-              scheduleLogAnimation(() => showSpecialAnimation("かかりごたえ！", "kakarigotae", { sound: shouldPlayLogAudio && !nextEntryIsRoundFinished }), animDelay);
+              scheduleLogAnimation(() => showSpecialAnimation("かかりごたえ！", "kakarigotae", { sound: playSpecialEffectSound }), animDelay);
               animDelay += 1200;
           }
           if (hasDamadama) {
-              scheduleLogAnimation(() => showSpecialAnimation("だまだま！", "damadama", { sound: shouldPlayLogAudio && !nextEntryIsRoundFinished }), animDelay);
+              scheduleLogAnimation(() => showSpecialAnimation("だまだま！", "damadama", { sound: playSpecialEffectSound }), animDelay);
               animDelay += 1200;
           }
           if (hasReach) {
-              scheduleLogAnimation(() => showSpecialAnimation("リーチ！", "reach", { sound: shouldPlayLogAudio && !nextEntryIsRoundFinished }), animDelay);
+              scheduleLogAnimation(() => showSpecialAnimation("リーチ！", "reach", { sound: playSpecialEffectSound }), animDelay);
               animDelay += 1200;
           }
           
           if (hasBaizuke) {
-              scheduleLogAnimation(() => showSpecialAnimation("倍付け！", "baizuke", { sound: shouldPlayLogAudio && !nextEntryIsRoundFinished }), animDelay);
+              scheduleLogAnimation(() => showSpecialAnimation("倍付け！", "baizuke", { sound: playSpecialEffectSound }), animDelay);
               animDelay += 1400;
           }
           if (hasDamadamaAgari) {
-              scheduleLogAnimation(() => showSpecialAnimation("だまだまあがり！", "damadama_agari", { sound: shouldPlayLogAudio && !nextEntryIsRoundFinished }), animDelay);
+              scheduleLogAnimation(() => showSpecialAnimation("だまだまあがり！", "damadama_agari", { sound: playSpecialEffectSound }), animDelay);
               animDelay += 1500;
           }
           if (hasOuAgari) {
-              scheduleLogAnimation(() => showSpecialAnimation("王あがり！", "ou_agari", { sound: shouldPlayLogAudio && !nextEntryIsRoundFinished }), animDelay);
+              scheduleLogAnimation(() => showSpecialAnimation("王あがり！", "ou_agari", { sound: playSpecialEffectSound }), animDelay);
               animDelay += 1400;
           }
       }

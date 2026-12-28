@@ -6350,6 +6350,62 @@ def _debug_trace_action(
     return None
 
 
+def _attack_cannot_be_received(board: Dict[str, Any], player: str, attack: str) -> bool:
+    royals = ("8", "9")
+    open_receives = Counter(
+        piece
+        for row in board.values()
+        for piece, hidden in zip(row["receive"], row["receive_hidden"])
+        if piece is not None and not hidden
+    )
+    open_attacks = Counter(
+        piece for row in board.values() for piece in row["attack"] if piece is not None
+    )
+    visible = open_receives + open_attacks
+    if visible[attack] != PIECE_TOTALS[attack]:
+        return False
+    if attack in ("1", "2"):
+        return True
+    if all(visible[royal] == PIECE_TOTALS[royal] for royal in royals):
+        return True
+
+    # In an ongoing round, an attack with 王 or 玉 before either was used
+    # to receive proves both started in the attacking player's hand.
+    return (
+        any(royal in board[player]["attack"] for royal in royals)
+        and not any(open_receives[royal] for royal in royals)
+    )
+
+
+def _advance_public_one_lap(
+    game: Dict[str, Any],
+    state: GoitaState,
+    player: str,
+    action: Tuple[str, Optional[str], Optional[str]],
+) -> Tuple[str, Optional[str], Optional[str]]:
+    attack = action[2]
+    if action[0] not in ("attack", "attack_after_block") or attack is None or state.finished or game.get("tutorial_mode"):
+        return action
+    if not _attack_cannot_be_received(game["board"], player, attack):
+        return action
+
+    game["log"][-1] += " [EFFECT:forced_cycle]"
+    pass_action = ("pass", None, None)
+    for _ in range(len(ALL_SEATS) - 1):
+        seat = state.turn
+        if game.get("trace_mode") and not game.get("trace_diverged"):
+            if _debug_trace_action(game, state, seat, [pass_action]) == pass_action:
+                game["trace_move_index"] = int(game.get("trace_move_index", 0)) + 1
+            else:
+                game["trace_diverged"] = True
+        state.apply_pass(seat)
+        _record_public_action(game, seat, pass_action)
+        game["kifu_moves"].append(_action_to_kifu_row(seat, pass_action))
+        game["log"].append(_format_action(seat, pass_action) + " [AUTO-CYCLE]")
+        _notify_game_public_action(game, seat, pass_action)
+    return pass_action
+
+
 def _apply_agent_turn(
     game: Dict[str, Any],
     player: str,
@@ -6467,7 +6523,8 @@ def _apply_agent_turn(
     game.setdefault("kifu_moves", []).append(_action_to_kifu_row(player, agent_action))
     _notify_game_public_action(game, player, agent_action)
     if not game.get("tutorial_mode", False):
-        _schedule_ai_background_search(game, agent_action)
+        last_action = _advance_public_one_lap(game, state, player, agent_action)
+        _schedule_ai_background_search(game, last_action)
 
     _handle_round_finish(game, state, agent_action, effects)
     return {"status": "ok", "player": player}
@@ -7633,7 +7690,8 @@ def _vrc_solo_apply_action(
     game.setdefault("log", []).append(log_str)
     game.setdefault("kifu_moves", []).append(_action_to_kifu_row(player, action))
     _notify_game_public_action(game, player, action)
-    _schedule_ai_background_search(game, action)
+    last_action = _advance_public_one_lap(game, state, player, action)
+    _schedule_ai_background_search(game, last_action)
     _handle_round_finish(game, state, action, effects)
 
 
@@ -12036,7 +12094,8 @@ async def _step_unlocked(game_id: str, req: StepRequest, member_token: str = "")
     if game.get("tutorial_mode", False):
         game["tutorial_cursor"] = int(game.get("tutorial_cursor", 0)) + 1
     else:
-        _schedule_ai_background_search(game, action)
+        last_action = _advance_public_one_lap(game, state, player, action)
+        _schedule_ai_background_search(game, last_action)
 
     _handle_round_finish(game, state, action, effects)
     _complete_tutorial_if_script_finished(game)
