@@ -4,11 +4,91 @@ from __future__ import annotations
 import copy
 from collections import Counter
 
+from goita_ai2.constants import POINTS
 from goita_ai2.current_ai.branched_attack_plan import PublicPlanEventKind
 
 
 class PlannedBlockReserveMixin:
     PLANNED_BLOCK_RESERVE_ENABLED = True
+    REACH_BLOCK_MAX_IMMEDIATE_RECEIVE_RISK = 0.20
+
+    def _reach_avoidance_conditional_tsume_action(
+        self, state, player, actions, *, has_non_king_attack_option,
+    ):
+        baseline = super()._reach_avoidance_conditional_tsume_action(
+            state, player, actions, has_non_king_attack_option=has_non_king_attack_option,
+        )
+        if baseline is None:
+            return None
+        original, receive_risk, risk_gap = baseline
+        attack = original[2]
+        same_attack = [
+            action for action in actions
+            if action[0] == "attack_after_block" and action[2] == attack
+        ]
+        if len(same_attack) < 2:
+            return baseline
+        tracker = self._track[id(state)]
+        pool = self._public_unknown_piece_pool(state, player, tracker)
+        if pool is None:
+            return baseline
+
+        receivers = self._forced_win_external_receivers(pool, attack)
+        possible_replies = [
+            piece for piece, count in pool.items()
+            if count > 0 and any(piece != receiver or count > 1 for receiver in receivers)
+        ]
+        candidates = {}
+        for action in same_attack:
+            remaining = self._remaining_hand_after_attack_action(state, player, action[1], attack)
+            if remaining is None or len(remaining) != 2:
+                continue
+            return_points = {}
+            for reply in possible_replies:
+                for receive in self._forced_win_receive_options(tuple(remaining), reply):
+                    finish = remaining[1] if receive == remaining[0] else remaining[0]
+                    return_points[reply] = max(return_points.get(reply, 0), POINTS[finish])
+            candidates[action] = {
+                "remaining": remaining,
+                "lap_points": self._pair_finish_score(remaining),
+                "return_points": return_points,
+            }
+
+        reference = candidates[original]
+        eligible = []
+        for action, candidate in candidates.items():
+            gain = candidate["lap_points"] - reference["lap_points"]
+            loss = max(
+                (points - candidate["return_points"].get(reply, 0)
+                 for reply, points in reference["return_points"].items()),
+                default=0,
+            )
+            loss = max(0, loss)
+            candidate["largest_return_loss"] = loss
+            # These are conditional scores, not an expected-score calculation.
+            # Risk mode can trade a reply for a comparable lap gain only after
+            # the immediate opponent's chance of receiving is already low.
+            trade_allowed = (
+                self.final_shi_risk
+                and receive_risk <= self.REACH_BLOCK_MAX_IMMEDIATE_RECEIVE_RISK
+                and gain >= loss
+            )
+            if gain >= 0 and (loss == 0 or trade_allowed):
+                eligible.append(action)
+
+        selected = max(eligible, key=lambda action: (
+            candidates[action]["lap_points"],
+            -candidates[action]["largest_return_loss"],
+            sum(candidates[action]["return_points"].values()),
+            action == original,
+        ))
+        self.last_reach_block_comparison = {
+            "style": "risk" if self.final_shi_risk else "safe",
+            "immediate_receive_risk": receive_risk,
+            "selected_action": selected,
+            "candidates": [dict(action=action, **candidate) for action, candidate in candidates.items()],
+        }
+        return selected, receive_risk, risk_gap
 
     def _later_block_review_position(self, state, player, tracker):
         return (
@@ -346,6 +426,7 @@ class PlannedBlockReserveMixin:
     def _select_rule_based_action(self, state, player, actions):
         self.last_planned_block_reserve = None
         self.last_later_block_receive_preference = None
+        self.last_reach_block_comparison = None
         tracker = self._track.get(id(state), {})
         before = copy.deepcopy(tracker) if self._later_block_review_position(state, player, tracker) else None
         unconfirmed = (
@@ -389,6 +470,9 @@ class PlannedBlockReserveMixin:
 
     def _finalize_attack_candidate_snapshot(self, actions, chosen):
         super()._finalize_attack_candidate_snapshot(actions, chosen)
+        comparison = getattr(self, "last_reach_block_comparison", None)
+        if comparison is not None and comparison["selected_action"] == chosen:
+            self.last_attack_candidate_snapshot["reach_block_comparison"] = comparison
         review = getattr(self, "last_planned_block_reserve", None)
         if (self.last_score_fallback_detail.startswith("plan_block_surplus_")
                 and review is not None and tuple(review["selected_action"]) == chosen):

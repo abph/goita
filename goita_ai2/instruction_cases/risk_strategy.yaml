@@ -69,3 +69,24 @@ cases:
     regression:
       state: deferred
       reason: リスク思考の実行モデルをまだ有効化していない
+
+  - id: RISK-004
+    status: confirmed
+    title: 同じリーチ攻めで一巡時の上がり点と残る受けを比較する
+    source_report: goita_ai_review_20261228102117_round1_C_turn24.json
+    conditions:
+      - 残り4枚から、伏せ駒だけが異なる同じ攻めを比較する
+      - 敵の即上がりを止めるために選んだ攻め駒を維持する
+      - 一巡時の残り2枚の得点と、受けられた場合に返しを受けて上がれる手を比べる
+    safe_policy:
+      acceptable_action: 馬を伏せて香で攻める
+      outcome_if_attack_returns: しと馬で20点
+      reason: しが返ってきたときに受けて馬で上がる筋を残せる
+    risk_policy:
+      action: しを伏せて香で攻める
+      outcome_if_attack_returns: 馬を2枚残して40点
+      reason: 直後の敵が香を受ける危険が低く、一巡時の20点の上積みを優先できる
+    regression:
+      state: active
+      tests:
+        - tests/test_planned_block_reserve.py::test_unproven_reach_block_compares_lap_points_and_remaining_receives

@@ -88,6 +88,58 @@ def test_correct_block_is_in_the_plan_before_first_horse_is_played():
         agent._pair_finish_score(list(legacy_third.reserved_pieces)))
 
 
+@pytest.mark.parametrize("risk, immediate_risk, expected_block", [
+    (False, None, "3"),
+    (True, None, "1"),
+    (True, 0.23, "3"),
+])
+def test_unproven_reach_block_compares_lap_points_and_remaining_receives(
+    monkeypatch, risk, immediate_risk, expected_block,
+):
+    from goita_ai2.decision_check import replay
+
+    hands = {"A": list("11224559"), "B": list("11113445"),
+             "C": list("12334568"), "D": list("11123677")}
+    moves = [
+        ("D", ("attack_after_block", "1", "7")),
+        ("A", ("pass", None, None)), ("B", ("pass", None, None)), ("C", ("pass", None, None)),
+        ("D", ("attack_after_block", "1", "7")),
+        ("A", ("receive", "9", None)), ("A", ("attack", None, "5")),
+        ("B", ("pass", None, None)), ("C", ("pass", None, None)), ("D", ("pass", None, None)),
+        ("A", ("attack_after_block", "1", "2")),
+        ("B", ("pass", None, None)), ("C", ("pass", None, None)),
+        ("D", ("receive", "2", None)), ("D", ("attack", None, "6")),
+        ("A", ("pass", None, None)), ("B", ("pass", None, None)),
+        ("C", ("receive", "6", None)), ("C", ("attack", None, "5")),
+        ("D", ("pass", None, None)), ("A", ("pass", None, None)),
+        ("B", ("receive", "5", None)), ("B", ("attack", None, "4")),
+        ("C", ("receive", "4", None)), ("C", ("attack", None, "8")),
+        ("D", ("pass", None, None)), ("A", ("pass", None, None)), ("B", ("pass", None, None)),
+    ]
+    agent = RuleBasedAgent()
+    agent.final_shi_risk = risk
+    agent.TIME_SEARCH_ENABLED = False
+    agent.TIME_SEARCH_BACKGROUND_ENABLED = False
+    state = replay({
+        "initial_hands": hands, "dealer": "D", "player": "C",
+        "history": [{"player": actor, "action": list(action)} for actor, action in moves],
+    }, agent)
+    if immediate_risk is not None:
+        original = agent._estimated_receive_risk_for_player
+        monkeypatch.setattr(agent, "_estimated_receive_risk_for_player", lambda tracker, player, piece:
+                            immediate_risk if (player, piece) == ("D", "2") else original(tracker, player, piece))
+
+    action = agent.select_action(state, "C", state.legal_actions("C"))
+    assert action == ("attack_after_block", expected_block, "2")
+    assert agent.last_decision_reason == "conditional_tsume"
+    comparison = agent.last_attack_candidate_snapshot["reach_block_comparison"]
+    rows = {row["action"][1]: row for row in comparison["candidates"]}
+    assert {block: row["lap_points"] for block, row in rows.items()} == {"1": 40, "3": 20}
+    assert rows["3"]["return_points"]["1"] == 20
+    assert "1" not in rows["1"]["return_points"]
+    assert rows["1"]["largest_return_loss"] == 20
+
+
 def test_promotion_occurs_before_the_beam_discards_the_alternative():
     state, agent, player = position()
     improved = candidates(state, agent, player)
