@@ -4076,8 +4076,18 @@ def _state_public_view(
             or shared_kifu.get("owner_client_id") == client_id
         )
 
+    forced_cycle_attacks = []
+    if (
+        turn in owned_human_seats and phase == "attack" and not finished
+        and not game_obj.get("tutorial_mode")
+    ):
+        attack_size = 1 if current_attack is None and attacker == turn else 2
+        if len(state.hands[turn]) > attack_size:
+            forced_cycle_attacks = _public_one_lap_attacks(board_public, turn)
+
     payload = {
         "action_token": _action_state_token(game_obj, state),
+        "forced_cycle_attacks": forced_cycle_attacks,
         "update_version": game_obj.get("update_version", 0),
         "is_started": is_started,
         "turn": turn,
@@ -6350,7 +6360,9 @@ def _debug_trace_action(
     return None
 
 
-def _attack_cannot_be_received(board: Dict[str, Any], player: str, attack: str) -> bool:
+def _public_one_lap_attacks(
+    board: Dict[str, Any], player: str, *, placed_attack: Optional[str] = None,
+) -> List[str]:
     royals = ("8", "9")
     open_receives = Counter(
         piece
@@ -6362,19 +6374,20 @@ def _attack_cannot_be_received(board: Dict[str, Any], player: str, attack: str) 
         piece for row in board.values() for piece in row["attack"] if piece is not None
     )
     visible = open_receives + open_attacks
-    if visible[attack] != PIECE_TOTALS[attack]:
-        return False
-    if attack in ("1", "2"):
-        return True
-    if all(visible[royal] == PIECE_TOTALS[royal] for royal in royals):
-        return True
-
-    # In an ongoing round, an attack with 王 or 玉 before either was used
-    # to receive proves both started in the attacking player's hand.
-    return (
+    royals_visible = all(visible[royal] == PIECE_TOTALS[royal] for royal in royals)
+    royals_started_with_player = (
         any(royal in board[player]["attack"] for royal in royals)
         and not any(open_receives[royal] for royal in royals)
     )
+    # A legal royal attack in an ongoing round either follows a royal
+    # receive or proves that both royals started with the attacker.
+    candidates = PIECE_TOTALS if placed_attack is None else (placed_attack,)
+    added_piece_count = 1 if placed_attack is None else 0
+    return [
+        piece for piece in candidates
+        if visible[piece] + added_piece_count == PIECE_TOTALS[piece]
+        and (piece in ("1", "2", "8", "9") or royals_visible or royals_started_with_player)
+    ]
 
 
 def _advance_public_one_lap(
@@ -6386,7 +6399,7 @@ def _advance_public_one_lap(
     attack = action[2]
     if action[0] not in ("attack", "attack_after_block") or attack is None or state.finished or game.get("tutorial_mode"):
         return action
-    if not _attack_cannot_be_received(game["board"], player, attack):
+    if not _public_one_lap_attacks(game["board"], player, placed_attack=attack):
         return action
 
     game["log"][-1] += " [EFFECT:forced_cycle]"

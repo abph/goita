@@ -10478,6 +10478,7 @@ let autoPlayEnabled = false;
 let keepScoreForPendingSetup = false;
 let audioUnlocked = false;
 const earlyPieceSoundLogKeys = new Set();
+const earlyForcedCycleLogKeys = new Set();
 const voiceSeat = "C";
 const effectSound = new Audio("/static/sounds/effect.mp3");
 const forcedCycleSounds = [
@@ -10669,6 +10670,7 @@ function resetLogAudioSync(currentLogCount = 0){
     logAudioPrimed = false;
     suppressLogAudioUntil = Date.now() + 1200;
     earlyPieceSoundLogKeys.clear();
+    earlyForcedCycleLogKeys.clear();
 }
 
 function pieceSoundLogKey(state, index, entry){
@@ -10716,6 +10718,17 @@ function playGameSound(audio){
 function playEffectSound(){ playGameSound(effectSound); }
 function playWinSound(){ playGameSound(winSound); }
 function playPassSound(){ playGameSound(passSound); }
+function playForcedCycleFeedback({sound = true} = {}){
+    if(sound && audioUnlocked && personalSettings.enableSoundEffects !== false){
+        playGameSound(forcedCycleSounds[nextForcedCycleSound]);
+        nextForcedCycleSound = (nextForcedCycleSound + 1) % forcedCycleSounds.length;
+    }
+    if(personalSettings.enableEffects === false || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    document.getElementById("board")?.closest(".board-wrap")?.animate?.(
+        [{translate: "0px"}, {translate: "2.5px"}, {translate: "-2.5px"}, {translate: "0px"}],
+        {duration: 150},
+    );
+}
 function playPieceSound(){
     playGameSound(pieceSounds[personalSettings.pieceSound] || pieceSounds.notanomori);
 }
@@ -18886,6 +18899,7 @@ function rememberImmediateFeedback(state){
     const key = pieceSoundLogKey(state, feedback.index, entry);
     if(feedback.pass) earlyPassLogKeys.add(key);
     if(feedback.sound) earlyPieceSoundLogKeys.add(key);
+    if(feedback.forcedCycle && String(entry).includes("[EFFECT:forced_cycle]")) earlyForcedCycleLogKeys.add(key);
   }
   immediateActionFeedback = null;
 }
@@ -18896,6 +18910,9 @@ async function submitAction(actionObj, usedSlots = []){
   automaticPassAttemptKey = automaticPassContextKey(base);
   cancelAutomaticPass(true);
   const action = {...actionObj};
+  const type = action.action_type;
+  const forcedCycle = (type === "attack" || type === "attack_after_block")
+    && base.forced_cycle_attacks?.includes(action.attack);
   const submission = {
     room: gid, seat: mySeat, phys: getSeatToPhys()[mySeat],
     projected: projectImmediateAction(base, mySeat, action),
@@ -18907,15 +18924,16 @@ async function submitAction(actionObj, usedSlots = []){
   pending = null;
   usedSlots.forEach(item => markFixedHandSlotUsed(base, item.seat || mySeat, item.slotIndex, item.piece, item.hidden === true));
   renderBoard(base);
+  const showedForcedCycle = Boolean(forcedCycle && submission.projected);
+  if(showedForcedCycle) playForcedCycleFeedback();
   renderHands(base);
   renderActions();
-  const type = action.action_type;
   const suffix = type === "pass" ? "pass" : type === "receive" ? `receive ${action.block}`
     : type === "attack" ? `attack ${action.attack}` : `block ${action.block} -> attack ${action.attack}`;
   immediateActionFeedback = {room: gid, round: base.round_count, index: base.log?.length || 0,
-    prefix: `${mySeat}: ${suffix}`, pass: type === "pass", sound: false};
+    prefix: `${mySeat}: ${suffix}`, pass: type === "pass", sound: false, forcedCycle: showedForcedCycle};
   if(type === "pass") showPassAnimation(submission.phys);
-  if(audioUnlocked && personalSettings.enableSoundEffects !== false){
+  if(!forcedCycle && audioUnlocked && personalSettings.enableSoundEffects !== false){
     if(type === "pass") playPassSound(); else playPieceSound();
     immediateActionFeedback.sound = true;
   }
@@ -20494,9 +20512,8 @@ function processGameLogFeedback(state, currentLogCount){
       const hasDamadamaAgari = entry.includes("[EFFECT:damadama_agari]");
       const hasOuAgari = entry.includes("[EFFECT:ou_agari]");
       const hasForcedCycle = entry.includes("[EFFECT:forced_cycle]");
-      if (shouldPlayLogAudio && hasForcedCycle && personalSettings.enableSoundEffects !== false) {
-        playGameSound(forcedCycleSounds[nextForcedCycleSound]);
-        nextForcedCycleSound = (nextForcedCycleSound + 1) % forcedCycleSounds.length;
+      if (hasForcedCycle && !earlyForcedCycleLogKeys.has(pieceSoundLogKey(state, i, entry))) {
+        playForcedCycleFeedback({sound: shouldPlayLogAudio});
       }
       const personalEffectsEnabled = personalSettings.enableEffects !== false;
       const playSpecialEffectSound = shouldPlayLogAudio && !nextEntryIsRoundFinished && !hasForcedCycle;

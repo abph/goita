@@ -18,11 +18,15 @@ def test_public_exhaustion_for_each_piece(attack):
     board["A"]["attack"][0] = attack
     for index, piece in enumerate(pieces):
         board["ABCD"[index // 4]]["receive"][index % 4] = piece
-    assert game_app._attack_cannot_be_received(board, "A", attack)
+    assert game_app._public_one_lap_attacks(board, "A", placed_attack=attack) == [attack]
+    board["A"]["attack"][0] = None
+    assert attack in game_app._public_one_lap_attacks(board, "A")
 
     # A matching physical piece face down tells the table nothing about its face.
     board["A"]["receive_hidden"][0] = True
-    assert game_app._attack_cannot_be_received(board, "A", attack) == (attack in ("8", "9"))
+    assert (attack in game_app._public_one_lap_attacks(board, "A")) == (attack in ("8", "9"))
+    board["A"]["attack"][0] = attack
+    assert bool(game_app._public_one_lap_attacks(board, "A", placed_attack=attack)) == (attack in ("8", "9"))
 
 
 @pytest.mark.parametrize("path", ["human", "ai", "bridge"])
@@ -42,6 +46,8 @@ def test_forced_passes_return_the_turn_and_remain_in_kifu(monkeypatch, path):
     game.update(trace_mode=path != "bridge", trace_move_index=0,
                 trace_moves=[["0", "玉", "王"], *pass_rows])
     opening = ("attack_after_block", "8", "9")
+    assert "9" in game_app.get_state(game_id, "A", "owner")["forced_cycle_attacks"]
+    assert game_app.get_state(game_id, "W")["forced_cycle_attacks"] == []
     if path == "human":
         request = game_app.StepRequest(
             player="A", client_id="owner",
@@ -65,13 +71,16 @@ def test_forced_passes_return_the_turn_and_remain_in_kifu(monkeypatch, path):
     # The first rook is still receivable. The second will cycle even though
     # the other royal remains face down rather than publicly exposed.
     game["trace_mode"] = False
+    assert "7" not in game_app.get_state(game_id, "A", "owner")["forced_cycle_attacks"]
     game_app._vrc_solo_apply_action(game, "A", ("attack_after_block", "5", "7"))
     assert state.turn == "B"
     for seat in "BCD":
         game_app._vrc_solo_apply_action(game, seat, ("pass", None, None))
+    assert "7" in game_app.get_state(game_id, "A", "owner")["forced_cycle_attacks"]
     game_app._vrc_solo_apply_action(game, "A", ("attack_after_block", "6", "7"))
     assert (state.turn, state.phase) == ("A", "attack")
     assert game["kifu_moves"][-3:] == pass_rows
+    assert game_app.get_state(game_id, "A", "owner")["forced_cycle_attacks"] == []
     game_app._vrc_solo_apply_action(game, "A", ("attack_after_block", "1", "1"))
     assert state.finished
     text = game_app.get_kifu_yaml(game_id)
