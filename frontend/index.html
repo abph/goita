@@ -57,6 +57,16 @@
       box-shadow: 0 8px 16px rgba(0,0,0,0.3); 
       position: relative;
     }
+    .play-main-column > .board-wrap {
+      --board-frame-space: 32px;
+      --board-track: minmax(0, 1fr);
+      width: min(100%, calc((var(--cell) * 8) + (var(--gap) * 7) + var(--board-frame-space)));
+      margin-inline: auto;
+    }
+    .play-main-column :is(#board, #board3d) {
+      width: 100%;
+      aspect-ratio: 1;
+    }
     .board-wrap.practice-round-board {
       border-style: dotted;
     }
@@ -95,8 +105,7 @@
     }
     .board {
       display: grid;
-      grid-template-columns: repeat(8, var(--cell));
-      grid-template-rows: repeat(8, var(--cell));
+      grid-template: repeat(8, var(--board-track, var(--cell))) / repeat(8, var(--board-track, var(--cell)));
       gap: var(--gap);
       user-select: none;
       margin: 0 auto;
@@ -227,6 +236,7 @@
     body.board-view-pixel #board { display: none; }
     body.board-view-pixel #boardPixel { display: block; }
     body.board-view-pixel .board-wrap {
+      width: 100%;
       padding: 0;
       border: 0;
       border-radius: 0;
@@ -440,7 +450,7 @@
       grid-column: 1 / 9;
       grid-row: 1 / 9;
       display: grid;
-      grid-template: repeat(8, var(--cell)) / repeat(8, var(--cell));
+      grid-template: repeat(8, var(--board-track, var(--cell))) / repeat(8, var(--board-track, var(--cell)));
       gap: var(--gap);
       z-index: 25;
       pointer-events: none;
@@ -4799,6 +4809,7 @@
       :root{ --gap: 4px; --cell: clamp(26px, calc((100vw - 40px - (7 * var(--gap)))/8), 58px); }
       body { margin: 10px; }
       .board-wrap { padding: 8px; }
+      .play-main-column > .board-wrap { --board-frame-space: 24px; }
       .bottom-grid { grid-template-columns: 1fr; }
       .ui, .card, details, summary, pre, select { max-width: 100%; }
       .bottom-grid > *{ min-width: 0; }
@@ -6581,7 +6592,7 @@
               <label><input type="checkbox" id="lobbyCheckEnableEffects" style="width:auto;"> 必殺技（かかりごたえ等）の演出を有効にする</label>
             </div>
             <div class="settings-row">
-              <label><input type="checkbox" id="lobbyCheckEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出</label>
+              <label><input type="checkbox" id="lobbyCheckEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出（非常に大きな音が出ます）</label>
             </div>
             <div class="settings-row">
               <label><input type="checkbox" id="lobbyCheckShowAiThinkingBreakdown" style="width:auto;"> AIの思考時間の内訳を表示する</label>
@@ -6760,7 +6771,7 @@
             <label><input type="checkbox" id="checkEnableEffects" style="width:auto;"> 必殺技（かかりごたえ等）の演出を有効にする</label>
           </div>
           <div class="settings-row">
-            <label><input type="checkbox" id="checkEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出</label>
+            <label><input type="checkbox" id="checkEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出（非常に大きな音が出ます）</label>
           </div>
           <div class="settings-row">
             <label><input type="checkbox" id="checkShowAiThinkingBreakdown" style="width:auto;"> AIの思考時間の内訳を表示する</label>
@@ -7704,8 +7715,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261215cycle"></script>
-<script src="/static/i18n.js?v=20261215cycle"></script>
+<script src="/static/i18n-en.js?v=20261215cyclevolume"></script>
+<script src="/static/i18n.js?v=20261215cyclevolume"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>

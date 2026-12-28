@@ -870,7 +870,7 @@
     "カラー": "Color",
     "モノクロ": "Monochrome",
     "必殺技（かかりごたえ等）の演出を有効にする": "Enable special move effects (such as kakarigotae)",
-    "確定で一巡するときの専用演出": "Special effects when an attack is guaranteed to go unreceived",
+    "確定で一巡するときの専用演出（非常に大きな音が出ます）": "Special effects when an attack is guaranteed to go unreceived (plays a very loud sound)",
     "初心者サポートを有効にする": "Enable Beginner Support",
     "受けられないとき、自動でパスする": "Automatically pass when you cannot receive",
     "受ける手段がないとき、約1秒後にパスします。チュートリアルでは作動しません。": "Passes after about one second when you have no legal receive. Disabled during the tutorial.",
