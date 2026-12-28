@@ -10480,7 +10480,11 @@ let audioUnlocked = false;
 const earlyPieceSoundLogKeys = new Set();
 const voiceSeat = "C";
 const effectSound = new Audio("/static/sounds/effect.mp3");
-const forcedCycleSound = new Audio("/static/sounds/forced_cycle.mp3");
+const forcedCycleSounds = [
+    new Audio("/static/sounds/forced_cycle_1.wav"),
+    new Audio("/static/sounds/forced_cycle_2.wav"),
+];
+let nextForcedCycleSound = 0;
 const winSound = new Audio("/static/sounds/win.mp3");
 const passSound = new Audio("/static/sounds/pass.mp3");
 const pieceSounds = {
@@ -10497,7 +10501,7 @@ const cVoiceAttack2Sound = new Audio("/static/sounds/voice_c_attack2.mp3");
 const cVoiceAttack3Sound = new Audio("/static/sounds/voice_c_attack3.mp3");
 const cVoiceWinSound = new Audio("/static/sounds/voice_c_win.mp3");
 effectSound.preload = "auto";
-forcedCycleSound.preload = "auto";
+forcedCycleSounds.forEach((audio) => { audio.preload = "auto"; });
 winSound.preload = "auto";
 passSound.preload = "auto";
 Object.values(pieceSounds).forEach((audio) => { audio.preload = "auto"; });
@@ -20490,7 +20494,10 @@ function processGameLogFeedback(state, currentLogCount){
       const hasDamadamaAgari = entry.includes("[EFFECT:damadama_agari]");
       const hasOuAgari = entry.includes("[EFFECT:ou_agari]");
       const hasForcedCycle = entry.includes("[EFFECT:forced_cycle]");
-      if (shouldPlayLogAudio && hasForcedCycle) playGameSound(forcedCycleSound);
+      if (shouldPlayLogAudio && hasForcedCycle && personalSettings.enableSoundEffects !== false) {
+        playGameSound(forcedCycleSounds[nextForcedCycleSound]);
+        nextForcedCycleSound = (nextForcedCycleSound + 1) % forcedCycleSounds.length;
+      }
       const personalEffectsEnabled = personalSettings.enableEffects !== false;
       const playSpecialEffectSound = shouldPlayLogAudio && !nextEntryIsRoundFinished && !hasForcedCycle;
       const hasVisibleEffect = personalEffectsEnabled && (hasKakarigotae || hasDamadama || hasReach || hasBaizuke || hasDamadamaAgari || hasOuAgari);
