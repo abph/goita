@@ -5,6 +5,7 @@ import math
 from collections import Counter, defaultdict
 
 from goita_ai2.constants import POINTS
+from goita_ai2.current_ai.endgame import ForcedWinStatus
 
 
 class AllyRoyalContinuationMixin:
@@ -12,6 +13,32 @@ class AllyRoyalContinuationMixin:
     ALLY_ROYAL_CONTINUATION_MIN_EFFECTIVE_SAMPLES = 12
     ALLY_ROYAL_CONTINUATION_MIN_SUPPORT = 0.75
     ALLY_ROYAL_CONTINUATION_MIN_ADVANTAGE = 0.10
+
+    def _ally_guaranteed_cycle_review(self, state, player, actions, tracker):
+        """Keep an ally's turn when the remaining opponent cannot receive."""
+        if (self.final_shi_risk or state.phase != "receive"
+                or state.attacker != self._ally_of(player)
+                or state.current_attack is None or ("pass", None, None) not in actions):
+            return None
+        receives = [action for action in actions if action[0] == "receive"]
+        if not receives:
+            return None
+
+        # Our ally attacked two seats before us. The first opponent has
+        # already passed, and the next opponent is the only responder left.
+        pool = self._public_unknown_piece_pool(state, player, tracker)
+        if pool is None or self._forced_win_external_receivers(pool, state.current_attack):
+            return None
+        if any(self._forced_win_result_after_receive_action(state, player, action).status
+               == ForcedWinStatus.PROVEN for action in receives):
+            return None
+        return {
+            "source": "public_counts_and_own_hand",
+            "ally": state.attacker,
+            "attack": state.current_attack,
+            "remaining_responder": state.next_player(player),
+            "proven_cycle": True,
+        }
 
     def _unanswered_attack_sequences(self, hand, king_used, had_both_kings):
         """Enumerate attack orders, including different legal choices of hidden blocks."""

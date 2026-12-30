@@ -33,6 +33,68 @@ def position():
     }
 
 
+def guaranteed_cycle_position():
+    hands = {"A": "11224557", "B": "11234569", "C": "11334578", "D": "11112346"}
+    history = HISTORY[:16] + [
+        ("D", PASS), ("A", ("receive", "2", None)), ("A", ("attack", None, "7")), ("B", PASS),
+    ]
+    return {
+        "initial_hands": {seat: list(hand) for seat, hand in hands.items()},
+        "dealer": "C", "player": "C",
+        "history": [{"player": seat, "action": action} for seat, action in history],
+    }
+
+
+@pytest.mark.parametrize("own_finish", [False, True])
+def test_safe_guaranteed_cycle_returns_the_turn_unless_receiving_proves_a_finish(own_finish):
+    position = guaranteed_cycle_position()
+    if own_finish:
+        # The last external horse is now in our hand. The public horse count
+        # proves that receiving with the gyoku and attacking a horse wins.
+        position["initial_hands"]["C"].remove("4")
+        position["initial_hands"]["C"].append("3")
+        position["initial_hands"]["D"].remove("3")
+        position["initial_hands"]["D"].append("4")
+    case = {"id": "guaranteed-ally-cycle", "position": position, "capture_settings": {}}
+    options = dict(style="safe", seed=1222, rank_table="production", seconds=None, no_search=False)
+    result = dc.evaluate(case, options)
+    step = result["steps"][0]
+    if own_finish:
+        assert result["route"] == [list(RECEIVE), ["attack", None, "3"]]
+        assert step["detail"] == "receive_tsume_after"
+        assert "ally_guaranteed_cycle" not in step["candidates"]
+    else:
+        assert result["route"] == [list(PASS)]
+        assert step["detail"] == "pass_ally_guaranteed_cycle"
+        assert step["neural"]["safety_locked"]
+        assert step["candidates"]["ally_guaranteed_cycle"] == {
+            "source": "public_counts_and_own_hand", "ally": "A", "attack": "7",
+            "remaining_responder": "D", "proven_cycle": True,
+        }
+
+
+def test_cycle_guard_requires_proof_and_is_only_used_by_safe_style():
+    position = guaranteed_cycle_position()
+    agent = RuleBasedAgent()
+    state = dc.replay(position, agent)
+    agent.final_shi_risk = True
+    assert agent._ally_guaranteed_cycle_review(
+        state, "C", state.legal_actions("C"), agent._track[id(state)],
+    ) is None
+
+    # C attacked with silver earlier, so the second hisha is unaccounted for.
+    position["initial_hands"]["C"].remove("7")
+    position["initial_hands"]["C"].append("4")
+    position["initial_hands"]["D"].remove("4")
+    position["initial_hands"]["D"].append("7")
+    position["history"][10]["action"] = ("attack", None, "4")
+    agent.final_shi_risk = False
+    state = dc.replay(position, agent)
+    assert agent._ally_guaranteed_cycle_review(
+        state, "C", state.legal_actions("C"), agent._track[id(state)],
+    ) is None
+
+
 def test_review_20261210_passes_and_records_why_after_search_prefers_gyoku():
     case = {"id": "D-77b3502f1db193ff", "position": position(), "capture_settings": {}}
     options = dict(style="safe", seed=1222, rank_table="production", seconds=3, no_search=False)

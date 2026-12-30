@@ -547,7 +547,14 @@ class RuleBasedAgent(AllyShiLanceMixin, RoyalReceiveFollowupMixin, AllyRoyalCont
         actions, reserved_royal = self._second_attack_preserving_royal(
             state, player, actions, tracker or {},
         )
-        rule_action = super().select_action(state, player, actions)
+        guaranteed_cycle = self._ally_guaranteed_cycle_review(state, player, actions, tracker or {})
+        rule_actions = [("pass", None, None)] if guaranteed_cycle is not None else actions
+        rule_action = super().select_action(state, player, rule_actions)
+        if guaranteed_cycle is not None:
+            self._set_decision_reason("score_fallback")
+            self._set_score_fallback_detail("pass_ally_guaranteed_cycle")
+            self.last_rule_search_authority = "proven"
+            self.last_attack_candidate_snapshot["ally_guaranteed_cycle"] = guaranteed_cycle
         active_plan = (
             self._track.get(id(state), {}).get("active_forced_win_plan")
             if self._track.get(id(state)) is not None
