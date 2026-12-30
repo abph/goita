@@ -1151,6 +1151,7 @@
     "👑 あなたはホストです。設定や配牌を確認し、「▶ 開始」を押してください。": "👑 You are the host. Check the settings and hands, then press Start.",
     "観戦中です。空いている席のボタンを押すと参加できます。": "You are watching. Select a vacant seat to join.",
     "あなたの手番です。手札をクリックしてください。": "It is your turn. Select a piece from your hand.",
+    "自動で上がります…": "Playing the winning move automatically…",
     "かかりごたえ！": "Kakarigotae!",
     "だまだま！": "Double Royal!",
     "リーチ！": "Reach!",

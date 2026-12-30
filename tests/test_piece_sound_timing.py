@@ -9,12 +9,11 @@ HTML = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
 
 def test_piece_sound_runs_before_followup_requests() -> None:
     refresh = HTML.split("async function refresh(){", 1)[1]
-    early_render = refresh.index(
-        "renderBoard(state);\n  playNewPieceSoundsAfterBoardRender(state, currentLogCount);"
-    )
-    legal_request = refresh.index("const fetchedLegal = await fetchLegal();")
+    early_render = refresh.index("renderBoard(state);")
+    piece_sound = refresh.index("playNewPieceSoundsAfterBoardRender(state, currentLogCount);")
+    legal_request = refresh.index("await fetchLegal();")
 
-    assert early_render < legal_request
+    assert early_render < piece_sound < legal_request
 
 
 def test_early_piece_sound_is_not_replayed_by_log_animation() -> None:

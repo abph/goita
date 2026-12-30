@@ -18981,7 +18981,7 @@ function rememberImmediateFeedback(state){
 }
 
 async function submitAction(actionObj, usedSlots = []){
-  if(actionIsPending() || isProcessingCpu || !latestState?.is_started || latestState.finished || isSpectator() || latestState.turn !== mySeat) return false;
+  if(actionIsPending() || isProcessingCpu || !latestState?.is_started || latestState.finished || latestState.auto_finish_pending || isSpectator() || latestState.turn !== mySeat) return false;
   const base = latestState;
   automaticPassAttemptKey = automaticPassContextKey(base);
   cancelAutomaticPass(true);
@@ -20058,7 +20058,7 @@ function legalActionsContextKey(state){
 
 function legalActionsMatchState(state, actions){
   if(!Array.isArray(actions)) return false;
-  if(!state?.is_started || isSpectator() || state.finished || state.turn !== mySeat){
+  if(!state?.is_started || isSpectator() || state.finished || state.auto_finish_pending || state.turn !== mySeat){
     return actions.length === 0;
   }
   if(state.tutorial_mode){
@@ -20384,7 +20384,7 @@ async function refreshFromState(confirmedState = null){
     renderActions();
   }
 
-  const fetchedLegal = await fetchLegal();
+  const fetchedLegal = state.auto_finish_pending ? [] : await fetchLegal();
   if(requestSequence !== refreshRequestSequence) return;
   if(legalActionsMatchState(state, fetchedLegal)){
     latestLegal = fetchedLegal;
@@ -20531,6 +20531,9 @@ async function refreshFromState(confirmedState = null){
     pending = null;
   } else if(state.turn !== mySeat){
     setHint(turnWaitHint(state));
+    pending = null;
+  } else if(state.auto_finish_pending){
+    setHint(uiText("自動で上がります…"));
     pending = null;
   } else if(!pending){
     setHint("あなたの手番です。手札をクリックしてください。");
@@ -20689,7 +20692,7 @@ function processGameLogFeedback(state, currentLogCount){
 
 function scheduleAutomaticTurn(state){
   // The bridge server advances B/D atomically after each human action.
-  if (isVrcSoloRoom()) return;
+  if (isVrcSoloRoom() || state.auto_finish_pending) return;
   if(state.is_started === true && !state.finished && !isProcessingCpu){
     if(seatIsAi(state, state.turn)){
       isProcessingCpu = true;

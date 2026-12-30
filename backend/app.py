@@ -188,6 +188,7 @@ MAIN_ROOM_DEFAULT_AI_SEATS: Dict[str, Tuple[str, ...]] = {
 }
 DEBUG_GID = "debug"
 DEBUG_AUTO_NEXT_ROUND_DELAY_SECONDS = 3.0
+PUBLIC_LAP_FINISH_DELAY_SECONDS = 0.6
 PRIVATE_A_GID = "room-gold-01"
 KANAZAWA_TEAM_ROOM_GID = "room-bronze-03"
 KANAZAWA_TEAM_ROOM_PASSWORD = "forhaisin"
@@ -1015,6 +1016,7 @@ def _apply_deal_mode_to_unstarted_game(game: Dict[str, Any], mode: str) -> None:
     game["board"] = _new_board_snapshot()
     game["log"] = []
     game["kifu_moves"] = []
+    game.pop("public_lap_finish_at", None)
     kifu_timing.reset(game)
     game["ai_board_explanations"] = []
     game["last_public_action"] = None
@@ -2678,6 +2680,7 @@ def _reset_turn_deadline(game: Dict[str, Any]) -> Tuple[int, Optional[float], Op
         not game.get("is_started")
         or state is None
         or bool(getattr(state, "finished", False))
+        or game.get("public_lap_finish_at") is not None
         or limit_seconds <= 0
         or getattr(state, "turn", None) in _ai_seat_set(game)
     ):
@@ -2697,11 +2700,34 @@ def _arm_turn_timeout(game_id: str) -> None:
     if not game:
         return
     token, deadline, turn = _reset_turn_deadline(game)
+    finish_at = game.get("public_lap_finish_at")
+    if finish_at is not None:
+        TURN_TIMEOUT_TASKS[game_id] = asyncio.create_task(
+            _public_lap_finish_worker(game_id, game["state"], finish_at)
+        )
+        return
     if deadline is None or turn is None:
         return
     TURN_TIMEOUT_TASKS[game_id] = asyncio.create_task(
         _turn_timeout_worker(game_id, token, deadline, turn)
     )
+
+
+async def _public_lap_finish_worker(game_id: str, state: GoitaState, finish_at: float) -> None:
+    try:
+        await asyncio.sleep(max(0.0, finish_at - time.monotonic()))
+        async with _game_turn_lock(game_id):
+            game = GAMES.get(game_id)
+            if (game is None or game["state"] is not state
+                    or game.get("public_lap_finish_at") != finish_at):
+                return
+            _finish_public_lap(game)
+            _arm_turn_timeout(game_id)
+            _schedule_debug_auto_next_round(game_id)
+            await manager.broadcast_update(game_id)
+    finally:
+        if TURN_TIMEOUT_TASKS.get(game_id) is asyncio.current_task():
+            TURN_TIMEOUT_TASKS.pop(game_id, None)
 
 
 async def _turn_timeout_worker(
@@ -3104,7 +3130,7 @@ def _schedule_ai_background_search(
 ) -> None:
     """Keep matching AI pre-read branches and replace only stale projections."""
     state = game.get("state")
-    if state is None or state.finished or not game.get("is_started"):
+    if state is None or state.finished or not game.get("is_started") or game.get("public_lap_finish_at") is not None:
         return
     agents = game.get("agents", {})
     ai_seats = _ai_seat_set(game)
@@ -4076,10 +4102,11 @@ def _state_public_view(
             or shared_kifu.get("owner_client_id") == client_id
         )
 
+    auto_finish_pending = game_obj.get("public_lap_finish_at") is not None
     forced_cycle_attacks = []
     if (
         turn in owned_human_seats and phase == "attack" and not finished
-        and not game_obj.get("tutorial_mode")
+        and not game_obj.get("tutorial_mode") and not auto_finish_pending
     ):
         attack_size = 1 if current_attack is None and attacker == turn else 2
         if len(state.hands[turn]) > attack_size:
@@ -4088,6 +4115,7 @@ def _state_public_view(
     payload = {
         "action_token": _action_state_token(game_obj, state),
         "forced_cycle_attacks": forced_cycle_attacks,
+        "auto_finish_pending": auto_finish_pending,
         "update_version": game_obj.get("update_version", 0),
         "is_started": is_started,
         "turn": turn,
@@ -5288,6 +5316,11 @@ def _record_game_achievements(game):
         _grant_room_achievement(game, client, ["spectate_round"])
 
 
+def _round_finish_score(attack: Optional[str], effects: List[str]) -> int:
+    multiplier = 2 if "baizuke" in effects or "damadama_agari" in effects else 1
+    return PIECE_POINTS.get(str(attack), 0) * multiplier
+
+
 def _handle_round_finish(game: Dict[str, Any], state: GoitaState, action: Tuple[str, Optional[str], Optional[str]], effects: List[str]):
     if state.finished and not game.get("current_round_finished"):
         game["current_round_finished"] = True
@@ -5295,12 +5328,7 @@ def _handle_round_finish(game: Dict[str, Any], state: GoitaState, action: Tuple[
         
         if winner:
             team = "AC" if winner in ("A", "C") else "BD"
-            attack_piece = action[2]
-            
-            base_score = PIECE_POINTS.get(str(attack_piece), 0)
-            
-            multiplier = 2 if ("baizuke" in effects or "damadama_agari" in effects) else 1
-            round_score = base_score * multiplier
+            round_score = _round_finish_score(action[2], effects)
 
             if game.get("tutorial_mode"):
                 game["last_round_score"] = 0
@@ -6416,7 +6444,34 @@ def _advance_public_one_lap(
         game["kifu_moves"].append(_action_to_kifu_row(seat, pass_action))
         game["log"].append(_format_action(seat, pass_action) + " [AUTO-CYCLE]")
         _notify_game_public_action(game, seat, pass_action)
+    attack_count = sum(piece is not None for piece in game["board"][player]["attack"])
+    if attack_count == 3 and len(state.hands[player]) == 2:
+        game["public_lap_finish_at"] = time.monotonic() + PUBLIC_LAP_FINISH_DELAY_SECONDS
     return pass_action
+
+
+def _finish_public_lap(game: Dict[str, Any]) -> None:
+    if game.pop("public_lap_finish_at", None) is None:
+        return
+    state: GoitaState = game["state"]
+    player = state.turn
+    if (state.finished or state.phase != "attack" or state.attacker != player
+            or state.current_attack is None or len(state.hands[player]) != 2):
+        return
+
+    board = game["board"]
+    dealer = game.get("dealer", "A")
+    action = max(
+        (move for move in state.legal_actions(player) if move[0] == "attack_after_block"),
+        key=lambda move: _round_finish_score(move[2], _check_effects(state, player, move, board, dealer)),
+    )
+    if game.get("trace_mode") and not game.get("trace_diverged"):
+        if _debug_trace_action(game, state, player, [action]) == action:
+            game["trace_move_index"] = int(game.get("trace_move_index", 0)) + 1
+        else:
+            game["trace_diverged"] = True
+    effects = _apply_recorded_room_action(game, player, action, log_suffix=" [AUTO-FINISH]")
+    _handle_round_finish(game, state, action, effects)
 
 
 def _apply_agent_turn(
@@ -6431,7 +6486,7 @@ def _apply_agent_turn(
     log: List[str] = game.setdefault("log", [])
     board = game.setdefault("board", _new_board_snapshot())
 
-    if state.finished:
+    if state.finished or game.get("public_lap_finish_at") is not None:
         return {"status": "ignored"}
     if state.turn != player:
         return {"status": "ignored", "turn": state.turn}
@@ -7678,11 +7733,13 @@ def _vrc_solo_game(room_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
     return game_id, game
 
 
-def _vrc_solo_apply_action(
+def _apply_recorded_room_action(
     game: Dict[str, Any],
     player: str,
     action: Tuple[str, Optional[str], Optional[str]],
-) -> None:
+    *,
+    log_suffix: str = "",
+) -> List[str]:
     state: GoitaState = game["state"]
     if state.finished or state.turn != player or action not in state.legal_actions(player):
         raise ValueError("illegal_action")
@@ -7700,9 +7757,19 @@ def _vrc_solo_apply_action(
     log_str = _format_action(player, action) + (" (hidden)" if hidden_receive else "")
     for effect in effects:
         log_str += f" [EFFECT:{effect}]"
-    game.setdefault("log", []).append(log_str)
+    game.setdefault("log", []).append(log_str + log_suffix)
     game.setdefault("kifu_moves", []).append(_action_to_kifu_row(player, action))
     _notify_game_public_action(game, player, action)
+    return effects
+
+
+def _vrc_solo_apply_action(
+    game: Dict[str, Any],
+    player: str,
+    action: Tuple[str, Optional[str], Optional[str]],
+) -> None:
+    state: GoitaState = game["state"]
+    effects = _apply_recorded_room_action(game, player, action)
     last_action = _advance_public_one_lap(game, state, player, action)
     _schedule_ai_background_search(game, last_action)
     _handle_round_finish(game, state, action, effects)
@@ -7713,7 +7780,14 @@ async def _vrc_solo_run_ai(game: Dict[str, Any]) -> None:
     state: GoitaState = game["state"]
     ai_seats = _ai_seat_set(game)
     applied = 0
-    while not state.finished and state.turn in ai_seats:
+    while not state.finished:
+        finish_at = game.get("public_lap_finish_at")
+        if finish_at is not None:
+            await asyncio.sleep(max(0.0, finish_at - time.monotonic()))
+            _finish_public_lap(game)
+            break
+        if state.turn not in ai_seats:
+            break
         result = await asyncio.to_thread(_apply_agent_turn, game, state.turn)
         if result.get("status") != "ok":
             raise RuntimeError(str(result.get("status") or "ai_error"))
@@ -12059,6 +12133,8 @@ async def _step_unlocked(game_id: str, req: StepRequest, member_token: str = "")
             ),
         }
 
+    if game.get("public_lap_finish_at") is not None:
+        raise HTTPException(status_code=409, detail="自動で上がる処理を進めています。")
     if state.turn != player:
         raise HTTPException(status_code=400, detail=f"not your turn (turn={state.turn}, you={player})")
     
@@ -12252,7 +12328,7 @@ def get_legal_actions(game_id: str, player: str = "A", client_id: str = ""):
         return []
     
     state: GoitaState = game["state"]
-    if state.finished or state.turn != player:
+    if state.finished or state.turn != player or game.get("public_lap_finish_at") is not None:
         return []
     if game.get("tutorial_mode", False):
         expected_action = _tutorial_expected_action(game, player)
@@ -12274,7 +12350,7 @@ def get_beginner_recommendation(game_id: str, player: str = "A", client_id: str 
         return {}
 
     state: GoitaState = game["state"]
-    if state.finished or state.turn != player:
+    if state.finished or state.turn != player or game.get("public_lap_finish_at") is not None:
         return {}
 
     legal_actions = state.legal_actions(player)
