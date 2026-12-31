@@ -58,9 +58,8 @@
       position: relative;
     }
     .play-main-column > .board-wrap {
-      --board-frame-space: 32px;
       --board-track: minmax(0, 1fr);
-      width: min(100%, calc((var(--cell) * 8) + (var(--gap) * 7) + var(--board-frame-space)));
+      width: var(--play-board-width);
       margin-inline: auto;
     }
     .play-main-column :is(#board, #board3d) {
@@ -745,6 +744,8 @@
       color: #6b4c32;
     }
     .play-main-column {
+      --board-frame-space: 32px;
+      --play-board-width: min(100%, calc((var(--cell) * 8) + (var(--gap) * 7) + var(--board-frame-space)));
       min-width: 0;
     }
     
@@ -3046,8 +3047,18 @@
       .play-layout {
         position: relative;
       }
+      .play-main-column > .hands-area {
+        width: var(--play-board-width);
+        margin-inline: auto;
+      }
+      .play-main-column > .hands-area .hand-row {
+        flex-wrap: wrap;
+      }
+      body.board-view-pixel .play-main-column {
+        --play-board-width: 100%;
+      }
       body.board-view-pixel #boardPixel {
-        width: 100%;
+        width: var(--play-board-width);
       }
       .chat-toggle {
         position: absolute;
@@ -4810,7 +4821,7 @@
       :root{ --gap: 4px; --cell: clamp(26px, calc((100vw - 40px - (7 * var(--gap)))/8), 58px); }
       body { margin: 10px; }
       .board-wrap { padding: 8px; }
-      .play-main-column > .board-wrap { --board-frame-space: 24px; }
+      .play-main-column { --board-frame-space: 24px; }
       .bottom-grid { grid-template-columns: 1fr; }
       .ui, .card, details, summary, pre, select { max-width: 100%; }
       .bottom-grid > *{ min-width: 0; }
