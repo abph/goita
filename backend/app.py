@@ -1740,6 +1740,61 @@ def _ai_seat_set(game: Dict[str, Any]) -> Set[str]:
 
 def _store_ai_seats(game: Dict[str, Any], seats: Set[str]) -> None:
     game["ai_seats"] = sorted(s for s in seats if s in ALL_SEATS)
+    if game.get("kanburi_seat") not in game["ai_seats"]:
+        _clear_kanburi(game)
+
+
+def _clear_kanburi(game: Dict[str, Any]) -> None:
+    game.pop("kanburi_seat", None)
+    game.pop("kanburi_reaction", None)
+
+
+def _kanburi_say(game: Dict[str, Any], cue: str) -> None:
+    # One short-lived cue for the whole table. Never append it to chat or kifu.
+    game["kanburi_reaction"] = (cue, time.monotonic() + 3.0)
+
+
+def _kanburi_react(game: Dict[str, Any], player: str, action_type: str, attack: Optional[str]) -> None:
+    """Only react to public placements. Never inspect hands or the face-down piece."""
+    seat = game.get("kanburi_seat")
+    if not seat or action_type == "pass":
+        return
+    partner = PARTNER_SEAT[seat]
+    own = player == seat
+    ally = player == partner
+    attacks = [piece for piece in game["board"][player]["attack"] if piece]
+    previous, until = game.get("kanburi_reaction", ("", 0))
+    if game["state"].finished:
+        cue = "win" if own else "partner_win" if ally else "loss"
+    elif attack and len(attacks) == 3:
+        cue = "reach" if own else "partner_reach" if ally else "danger"
+    elif time.monotonic() < until:
+        return
+    elif action_type == "receive":
+        row = game["board"][player]
+        index = len(attacks)
+        if not row["receive_hidden"][index] and row["receive"][index] in ("8", "9"):
+            cue = "gyoku" if row["receive"][index] == "8" else "royal"
+        elif own or ally:
+            cue = "receive" if own else "nice"
+        else:
+            return
+    elif attack in ("8", "9"):
+        cue = "gyoku" if attack == "8" else "royal"
+    elif attack == "1" and (own or ally):
+        cue = "pawn"
+    elif len(attacks) == 2 and attacks[0] == attack:
+        cue = "repeat"
+    elif own:
+        cue = "attack"
+    elif ally:
+        cue = "cheer"
+    elif len(attacks) == 1:
+        cue = "watch"
+    else:
+        return
+    if cue != previous or time.monotonic() - until >= 5:
+        _kanburi_say(game, cue)
 
 
 def _shuffle_waiting_room_seats(game: Dict[str, Any]) -> Dict[str, str]:
@@ -1811,6 +1866,10 @@ def _shuffle_waiting_room_seats(game: Dict[str, Any]) -> Dict[str, str]:
             next_ai_seats.add(destination)
 
     game["human_seats"] = next_human_seats
+    for destination, source in source_by_destination.items():
+        if source == game.get("kanburi_seat"):
+            game["kanburi_seat"] = destination
+            break
     _store_ai_seats(game, next_ai_seats)
     shared_kifu = game.get("shared_kifu")
     if isinstance(shared_kifu, dict) and shared_kifu.get("owner_client_id"):
@@ -3720,6 +3779,7 @@ def _record_public_action(
         "type": action_type,
         "at_ms": int(time.time() * 1000),
     }
+    _kanburi_react(game, player, action_type, action[2])
     vrc_solo_playback.record(game, player, action)
 
 
@@ -4253,6 +4313,14 @@ def _state_public_view(
         and game_obj.get("last_completed_kifu_round_id") == game_obj.get("member_kifu_round_id")
     )
     payload["ai_seats"] = sorted(ai_seats)
+    kanburi = game_obj.get("kanburi_seat")
+    if kanburi in ai_seats:
+        payload["kanburi_seat"] = kanburi
+        payload["player_names"] = {**player_names, kanburi: "寒ブリくん"}
+        cue, until = game_obj.get("kanburi_reaction", ("", 0))
+        remaining_ms = int((until - time.monotonic()) * 1000)
+        if remaining_ms > 0:
+            payload["kanburi_reaction"] = {"cue": cue, "remaining_ms": remaining_ms}
     if game_obj.get("vrc_solo_room"):
         payload["vrc_web"] = VRC_WEB.public(game_obj, client_id)
     return payload
@@ -5081,6 +5149,7 @@ def _practice_game_snapshot(game: Dict[str, Any]) -> Dict[str, Any]:
             "agents",
             "beginner_support_agents",
             "practice_return_snapshot",
+            "kanburi_reaction",
         }
     }
 
@@ -10166,6 +10235,7 @@ async def start_guided_practice(req: GuidedPracticeRequest):
         return {"ok": False, "status": "occupied"}
 
     game = GAMES[selected_id]
+    _clear_kanburi(game)
     game["human_seats"] = {"A": req.client_id}
     game["ai_seats"] = ["B", "C", "D"]
     game["player_names"] = {seat: "" for seat in ALL_SEATS}
@@ -10302,6 +10372,7 @@ async def practice_replay(game_id: str, req: PracticeReplayRequest):
                 "chat_messages",
             ):
                 restored[key] = copy.deepcopy(game.get(key, restored.get(key)))
+            restored["kanburi_seat"] = game.get("kanburi_seat")
             restored["agents"] = _create_agents(restored.get("ai_profile"))
             restored["beginner_support_agents"] = _create_agents("current")
             restored["practice_replay_active"] = False
@@ -10518,6 +10589,7 @@ async def reset_game(
     new_game["owner_name"] = owner_name
     new_game["human_seats"] = human_seats
     new_game["ai_seats"] = ai_seats
+    new_game["kanburi_seat"] = old_game.get("kanburi_seat")
     new_game["player_names"] = player_names
     new_game["player_tags"] = player_tags
     new_game["player_icons"] = player_icons
@@ -10678,6 +10750,7 @@ async def reset_game_config(game_id: str, body: ResetConfigBody):
         new_game["owner_name"] = owner_name
         new_game["human_seats"] = human_seats
         new_game["ai_seats"] = ai_seats
+        new_game["kanburi_seat"] = old_game.get("kanburi_seat")
         new_game["player_names"] = player_names
         new_game["player_tags"] = player_tags
         new_game["player_icons"] = player_icons
@@ -10720,6 +10793,7 @@ async def reset_game_config(game_id: str, body: ResetConfigBody):
         new_game["owner_name"] = owner_name
         new_game["human_seats"] = human_seats
         new_game["ai_seats"] = ai_seats
+        new_game["kanburi_seat"] = old_game.get("kanburi_seat")
         new_game["player_names"] = player_names
         new_game["player_tags"] = player_tags
         new_game["player_icons"] = player_icons
@@ -10945,6 +11019,7 @@ def _fresh_empty_room(game_id: str, old_game: Dict[str, Any]) -> Dict[str, Any]:
         if key in old_game:
             fresh[key] = copy.deepcopy(old_game[key])
     fresh["ai_seats"] = sorted(_ai_seat_set(old_game))
+    fresh["kanburi_seat"] = old_game.get("kanburi_seat")
     fresh["deal_mode"] = deal_mode
     fresh["next_deal_mode"] = deal_mode
     fresh["empty_room_cleanup_armed"] = False
@@ -11632,7 +11707,9 @@ async def release_seat(game_id: str, seat: str, client_id: str = ""):
 
 
 @app.post("/games/{game_id}/set_ai")
-async def set_ai_seat(game_id: str, seat: str, enabled: bool = True, client_id: str = ""):
+async def set_ai_seat(
+    game_id: str, seat: str, enabled: bool = True, client_id: str = "", kanburi: bool = False,
+):
     if game_id == MEETING_ROOM_GID and GATHERING_EVENT_SETTINGS["enabled"]:
         raise HTTPException(status_code=409, detail="待合室ではAI席を設定できません。")
     if _is_main_game_id(game_id):
@@ -11653,6 +11730,13 @@ async def set_ai_seat(game_id: str, seat: str, enabled: bool = True, client_id: 
 
     ai_seats = _ai_seat_set(game)
     hs = game.setdefault("human_seats", {})
+    if kanburi:
+        if not enabled or (game_id not in MAIN_GIDS and game_id not in PRIVATE_ROOM_NAMES):
+            raise HTTPException(status_code=409, detail="このルームでは寒ブリくんを誘えません。")
+        if seat in _human_seat_set(game):
+            raise HTTPException(status_code=409, detail="人が座っている席には誘えません。")
+        if game.get("kanburi_seat") and game["kanburi_seat"] != seat:
+            raise HTTPException(status_code=409, detail="寒ブリくんはすでにこの卓にいます。")
 
     if enabled:
         if isinstance(hs, dict):
@@ -11678,6 +11762,11 @@ async def set_ai_seat(game_id: str, seat: str, enabled: bool = True, client_id: 
             _clear_player_name(game, seat)
 
     _store_ai_seats(game, ai_seats)
+    if kanburi and not game.get("kanburi_seat"):
+        game["kanburi_seat"] = seat
+        _kanburi_say(game, "hello")
+    elif not kanburi and game.get("kanburi_seat") == seat:
+        _clear_kanburi(game)
     if gathering_table:
         meta = GATHERING_TABLE_META.setdefault(game_id, {"status": "idle"})
         meta["status"] = "idle"

@@ -459,6 +459,74 @@
       grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr));
       gap: 0;
     }
+    /* Each unused 2 × 2 corner follows its seat when the board rotates. */
+    .kanburi {
+      position: relative;
+      container-type: size;
+      min-width: 0;
+      min-height: 0;
+      pointer-events: none;
+    }
+    .kanburi[data-phys="C"] { grid-area: 1 / 7 / 3 / 9; }
+    .kanburi[data-phys="B"] { grid-area: 7 / 7 / 9 / 9; }
+    .kanburi[data-phys="A"] { grid-area: 7 / 1 / 9 / 3; }
+    .kanburi[data-phys="D"] { grid-area: 1 / 1 / 3 / 3; }
+    .kanburi-face {
+      position: absolute;
+      bottom: 2%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 47%;
+      aspect-ratio: 1;
+      box-sizing: border-box;
+      background: #fff url("/static/stamps/leave_it.png") 53% 46% / 195% no-repeat;
+      border: 1.5px solid #345062;
+      border-radius: 50%;
+      box-shadow: 0 2px 3px #35231630;
+    }
+    .kanburi:is([data-phys="C"], [data-phys="B"])[data-face=""] .kanburi-face,
+    .kanburi:is([data-phys="A"], [data-phys="D"]):not([data-face=""], [data-face="smile"]) .kanburi-face {
+      transform: translateX(-50%) scaleX(-1);
+    }
+    .kanburi[data-face="happy"] .kanburi-face { background-image: url("/static/stamps/happy.png"); background-position: 42% 19%; }
+    .kanburi[data-face="nice"] .kanburi-face { background-image: url("/static/stamps/nice.png"); background-position: 40% 28%; }
+    .kanburi[data-face="thinking"] .kanburi-face { background-image: url("/static/stamps/thinking.png"); background-position: 39% 39%; }
+    .kanburi[data-face="sorry"] .kanburi-face { background-image: url("/static/stamps/sorry.png"); background-position: 44% 64%; }
+    .kanburi[data-face="surprised"] .kanburi-face { background-image: url("/static/stamps/surprised.png"); background-position: 43% 38%; }
+    .kanburi[data-face="smile"] .kanburi-face { background-image: url("/static/stamps/goita_fun.png"); background-position: 48% 39%; }
+    .kanburi-speech {
+      position: absolute;
+      bottom: 56%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: max-content;
+      max-width: 99%;
+      box-sizing: border-box;
+      padding: 3% 4%;
+      border: 1px solid #345062;
+      border-radius: 10px;
+      background: #fffefa;
+      color: #213e52;
+      font: bold 12px/1.13 sans-serif;
+      font-size: clamp(10px, 13cqi, 15px);
+      text-align: center;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+      box-shadow: 0 2px 4px #35231626;
+    }
+    .kanburi-speech::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(45deg);
+      background: inherit;
+      width: .48em;
+      height: .48em;
+      border-right: inherit;
+      border-bottom: inherit;
+    }
+    .kanburi-speech:empty, body.hide-kanburi-speech .kanburi-speech { display: none; }
     .pass-anim-wrapper {
       display: grid;
       grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -4541,6 +4609,12 @@
       background: #8b5a2b;
       color: #fff;
     }
+    #seatModeKanburiBtn {
+      background: #e5f5fa;
+      border-color: #78a5b5;
+      color: #215468;
+    }
+    #seatModeKanburiBtn:hover { background: #ccecf5; }
     .seat-mode-actions .ai {
       background: #3f6f35;
       color: #fff;
@@ -6451,6 +6525,7 @@
       <button type="button" id="seatModeHumanBtn" class="primary" onclick="chooseSeatMode('human')">席に着く</button>
       <button type="button" id="seatModeLeaveBtn" onclick="chooseSeatMode('leave')" style="display:none;">席を離れる</button>
       <button type="button" id="seatModeAiBtn" class="ai" onclick="chooseSeatMode('ai')">AIモードにする</button>
+      <button type="button" id="seatModeKanburiBtn" onclick="chooseSeatMode('kanburi')" hidden>寒ブリくんを誘う</button>
       <button type="button" id="seatModeEmptyBtn" onclick="chooseSeatMode('empty')">空席にする</button>
       <button type="button" id="seatModeVacateBtn" onclick="vacateOccupiedSeat()" style="display:none;">席を空ける</button>
       <button type="button" onclick="closeSeatMenu()">閉じる</button>
@@ -6605,6 +6680,9 @@
             </div>
             <div class="settings-row">
               <label><input type="checkbox" id="lobbyCheckEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出（非常に大きな音が出ます）</label>
+            </div>
+            <div class="settings-row">
+              <label><input type="checkbox" id="lobbyCheckKanburiSpeech" style="width:auto;"> 寒ブリくんの吹き出しを表示する</label>
             </div>
             <div class="settings-row">
               <label><input type="checkbox" id="lobbyCheckShowAiThinkingBreakdown" style="width:auto;"> AIの思考時間の内訳を表示する</label>
@@ -6784,6 +6862,9 @@
           </div>
           <div class="settings-row">
             <label><input type="checkbox" id="checkEnableForcedCycleEffects" style="width:auto;"> 確定で一巡するときの専用演出（非常に大きな音が出ます）</label>
+          </div>
+          <div class="settings-row">
+            <label><input type="checkbox" id="checkKanburiSpeech" style="width:auto;"> 寒ブリくんの吹き出しを表示する</label>
           </div>
           <div class="settings-row">
             <label><input type="checkbox" id="checkShowAiThinkingBreakdown" style="width:auto;"> AIの思考時間の内訳を表示する</label>
@@ -7727,8 +7808,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=20261215cyclevolume"></script>
-<script src="/static/i18n.js?v=20261215cyclevolume"></script>
+<script src="/static/i18n-en.js?v=kanburi1"></script>
+<script src="/static/i18n.js?v=kanburi1"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -9766,6 +9847,7 @@ function loadPersonalSettings() {
             playerIcon: normalizePlayerIcon(saved.playerIcon),
             enableEffects: saved.enableEffects !== false,
             enableForcedCycleEffects: saved.enableForcedCycleEffects === true,
+            showKanburiSpeech: saved.showKanburiSpeech !== false,
             enableSoundEffects: saved.enableSoundEffects !== false,
             pieceSound: ["notanomori", "standard"].includes(saved.pieceSound)
                 ? saved.pieceSound
@@ -9799,6 +9881,7 @@ function loadPersonalSettings() {
             playerIcon: "",
             enableEffects: true,
             enableForcedCycleEffects: false,
+            showKanburiSpeech: true,
             enableSoundEffects: true,
             pieceSound: "notanomori",
             enableCVoice: false,
@@ -9858,6 +9941,7 @@ function activePlayerTag(roomId = gid) {
 }
 
 function applyPersonalSettingsAppearance() {
+    document.body.classList.toggle("hide-kanburi-speech", personalSettings.showKanburiSpeech === false);
     const transparency = Math.max(0, Math.min(90, Number(personalSettings.mobileChatTransparency) || 0));
     const mobileChatWidths = { wide: "260px", normal: "200px", narrow: "160px" };
     const mobileChatHeights = { tall: "430px", normal: "340px", short: "250px" };
@@ -9968,6 +10052,7 @@ function syncLobbyPersonalSettingsControls() {
     document.getElementById("lobbyChatNoticeVisibility").value = normalizeChatNoticeVisibility(personalSettings.chatNoticeVisibility);
     document.getElementById("lobbyCheckEnableEffects").checked = personalSettings.enableEffects !== false;
     document.getElementById("lobbyCheckEnableForcedCycleEffects").checked = personalSettings.enableForcedCycleEffects === true;
+    document.getElementById("lobbyCheckKanburiSpeech").checked = personalSettings.showKanburiSpeech !== false;
     document.getElementById("lobbyCheckEnableSoundEffects").checked = personalSettings.enableSoundEffects !== false;
     document.getElementById("lobbyPieceSoundChoice").value = personalSettings.pieceSound || "notanomori";
     document.getElementById("lobbyCheckEnableCVoice").checked = personalSettings.enableCVoice === true;
@@ -10127,6 +10212,7 @@ function saveLobbyPersonalSettings() {
         chatNoticeVisibility: normalizeChatNoticeVisibility(document.getElementById("lobbyChatNoticeVisibility").value),
         enableEffects: document.getElementById("lobbyCheckEnableEffects").checked,
         enableForcedCycleEffects: document.getElementById("lobbyCheckEnableForcedCycleEffects").checked,
+        showKanburiSpeech: document.getElementById("lobbyCheckKanburiSpeech").checked,
         enableSoundEffects: document.getElementById("lobbyCheckEnableSoundEffects").checked,
         pieceSound: document.getElementById("lobbyPieceSoundChoice").value === "standard" ? "standard" : "notanomori",
         enableCVoice: document.getElementById("lobbyCheckEnableCVoice").checked,
@@ -13246,6 +13332,7 @@ function syncPersonalSettingsControls() {
     document.getElementById("chatNoticeVisibility").value = normalizeChatNoticeVisibility(personalSettings.chatNoticeVisibility);
     document.getElementById("checkEnableEffects").checked = personalSettings.enableEffects !== false;
     document.getElementById("checkEnableForcedCycleEffects").checked = personalSettings.enableForcedCycleEffects === true;
+    document.getElementById("checkKanburiSpeech").checked = personalSettings.showKanburiSpeech !== false;
     document.getElementById("checkEnableSoundEffects").checked = personalSettings.enableSoundEffects !== false;
     document.getElementById("pieceSoundChoice").value = personalSettings.pieceSound || "notanomori";
     document.getElementById("checkEnableCVoice").checked = personalSettings.enableCVoice === true;
@@ -13601,6 +13688,7 @@ async function savePersonalSettings() {
         chatNoticeVisibility: normalizeChatNoticeVisibility(document.getElementById("chatNoticeVisibility").value),
         enableEffects: document.getElementById("checkEnableEffects").checked,
         enableForcedCycleEffects: document.getElementById("checkEnableForcedCycleEffects").checked,
+        showKanburiSpeech: document.getElementById("checkKanburiSpeech").checked,
         enableSoundEffects: document.getElementById("checkEnableSoundEffects").checked,
         pieceSound: document.getElementById("pieceSoundChoice").value === "standard" ? "standard" : "notanomori",
         enableCVoice: document.getElementById("checkEnableCVoice").checked,
@@ -15333,6 +15421,8 @@ function updateSeatButtons(state) {
 
         if (mySeat === s) {
             btn.textContent = `${displayName} (自分)${speakingSuffix}`;
+        } else if (isAi && state.kanburi_seat === s) {
+            btn.textContent = displayName + " [" + uiText("寒ブリくん") + "]";
         } else if (isAi) {
             btn.textContent = gatheringTableActive
                 ? `${displayName} [AI${state?.is_started ? "・参加可" : ""}]`
@@ -15399,7 +15489,7 @@ async function selectSeat(next, {emptyOnly = false} = {}) {
     await refresh();
 }
 
-async function setSeatAiMode(seat, enabled) {
+async function setSeatAiMode(seat, enabled, kanburi = false) {
     if (!seat || seat === WATCH) return;
     if (mySeat === seat) cancelImmediateAction();
     if (mySeat === seat) await voiceChatController?.leave?.();
@@ -15407,12 +15497,15 @@ async function setSeatAiMode(seat, enabled) {
     setAutoPlayEnabled(false);
 
     try {
-        const res = await fetch(`${API}/games/${gid}/set_ai?seat=${encodeURIComponent(seat)}&enabled=${enabled ? "true" : "false"}&client_id=${encodeURIComponent(clientId)}`, {
+        const res = await fetch(`${API}/games/${gid}/set_ai?seat=${encodeURIComponent(seat)}&enabled=${enabled ? "true" : "false"}&kanburi=${kanburi}&client_id=${encodeURIComponent(clientId)}`, {
             method: "POST"
         });
         if (!res.ok) {
-            setHint("AIモードの変更に失敗しました。サーバーを再起動してから、もう一度試してください。");
-            alert("AIモードの変更に失敗しました。サーバーを再起動してから、もう一度試してください。");
+            const error = await res.json().catch(() => ({}));
+            const message = uiText(error.detail || "AIモードの変更に失敗しました。");
+            setHint(message);
+            alert(message);
+            await refresh();
             return;
         }
     } catch(e) {
@@ -15500,10 +15593,14 @@ async function openSeatMenu(seat) {
     const modal = document.getElementById("seatModeModal");
     if(title) title.textContent = `${seat} の設定`;
     if(status){
-        status.textContent = isAi ? "現在: AIモード" : (isHuman ? "現在: 人間" : "現在: 空席");
+        status.textContent = latestState?.kanburi_seat === seat ? uiText("現在: 寒ブリくん（AI）")
+            : isAi ? "現在: AIモード" : (isHuman ? "現在: 人間" : "現在: 空席");
     }
     if (humanBtn) humanBtn.style.display = occupiedByOther ? "none" : "";
     if (leaveBtn) leaveBtn.style.display = (mySeat === seat) ? "" : "none";
+    const invite = document.getElementById("seatModeKanburiBtn");
+    invite.hidden = isHuman || !!latestState?.kanburi_seat || !(MAIN_ROOM_IDS.has(gid) || PRIVATE_ROOM_IDS.has(gid))
+        || (gid === MEETING_ROOM_GID && latestState?.gathering_event?.enabled === true);
     const gatheringHostControls = !gatheringTableActive || mySeat === "A";
     if (aiBtn) aiBtn.style.display = occupiedByOther || !gatheringHostControls || (gatheringTableActive && seat === "A") ? "none" : "";
     if (emptyBtn) emptyBtn.style.display = occupiedByOther || !gatheringHostControls ? "none" : "";
@@ -15553,8 +15650,8 @@ async function chooseSeatMode(mode) {
         await selectSeat(seat);
     } else if (mode === "leave") {
         await leaveSeat(seat);
-    } else if (mode === "ai") {
-        await setSeatAiMode(seat, true);
+    } else if (mode === "ai" || mode === "kanburi") {
+        await setSeatAiMode(seat, true, mode === "kanburi");
     } else if (mode === "empty") {
         await clearSeatMode(seat);
     }
@@ -19245,7 +19342,7 @@ function isKingOrGyokuBlock(move){
 }
 
 function cAiVoiceForLogEntry(state, index, entry){
-  if(!state || personalSettings.enableCVoice !== true || !seatIsAi(state, voiceSeat)) return null;
+  if(!state || state.kanburi_seat === voiceSeat || personalSettings.enableCVoice !== true || !seatIsAi(state, voiceSeat)) return null;
   const move = parseLogMove(entry);
   if(!move || move.seat !== voiceSeat) return null;
 
@@ -19270,7 +19367,7 @@ function cAiVoiceForLogEntry(state, index, entry){
 }
 
 function cAttackVoiceForLogEntry(state, index, entry){
-  if(!state || personalSettings.enableCVoice !== true || !seatIsAi(state, voiceSeat)) return null;
+  if(!state || state.kanburi_seat === voiceSeat || personalSettings.enableCVoice !== true || !seatIsAi(state, voiceSeat)) return null;
   const move = parseLogMove(entry);
   if(!move || move.seat !== voiceSeat) return null;
   if(move.type !== "attack" && move.type !== "attack_after_block") return null;
@@ -19293,7 +19390,7 @@ function cAttackVoiceForLogEntry(state, index, entry){
 }
 
 function cWinsInLogEntry(state, entry){
-  if(!state || personalSettings.enableCVoice !== true || !seatIsAi(state, voiceSeat)) return false;
+  if(!state || state.kanburi_seat === voiceSeat || personalSettings.enableCVoice !== true || !seatIsAi(state, voiceSeat)) return false;
   const text = String(entry || "");
   if(new RegExp(`^Round finished\\. winner=${voiceSeat}\\b`).test(text)) return true;
   return /^Match finished!/.test(text) && state.winner === voiceSeat;
@@ -19695,6 +19792,57 @@ function activeBoardSlotEffects() {
   const board = document.getElementById(mode);
   if(effects && board && effects.parentElement !== board) board.appendChild(effects);
   return effects;
+}
+
+const KANBURI_REACTIONS = {
+  hello: ["smile", "よろしくね！"],
+  win: ["happy", "やった！"],
+  partner_win: ["happy", "さすが相方！"],
+  loss: ["sorry", "参りました！"],
+  reach: ["smile", "リーチ！"],
+  partner_reach: ["nice", "あと一歩！"],
+  danger: ["surprised", "敵がリーチ！"],
+  receive: ["nice", "受けたよ！"],
+  nice: ["nice", "ナイス！"],
+  royal: ["surprised", "王が出た！"],
+  gyoku: ["surprised", "玉が出た！"],
+  pawn: ["smile", "し攻めだ！"],
+  repeat: ["surprised", "もう一枚！？"],
+  attack: ["happy", "いくよ！"],
+  cheer: ["nice", "いいぞ相方！"],
+  watch: ["thinking", "ふむふむ…"],
+};
+let kanburiTimer = null;
+
+function syncKanburi(state) {
+  const layer = activeBoardSlotEffects();
+  if(!layer) return;
+  clearTimeout(kanburiTimer);
+  let mascot = layer.querySelector(".kanburi");
+  const seat = state.kanburi_seat;
+  if(!seat || !seatIsAi(state, seat)) {
+    mascot?.remove();
+    return;
+  }
+  if(!mascot) {
+    mascot = document.createElement("div");
+    mascot.className = "kanburi";
+    mascot.dataset.i18nIgnore = "";
+    mascot.innerHTML = '<div class="kanburi-face"></div><div class="kanburi-speech"></div>';
+    layer.appendChild(mascot);
+  }
+  mascot.dataset.phys = getSeatToPhys()[seat];
+  const speech = mascot.querySelector(".kanburi-speech");
+  const reaction = state.kanburi_reaction;
+  const [face, text] = KANBURI_REACTIONS[reaction?.cue] || ["", ""];
+  mascot.dataset.face = face;
+  speech.textContent = uiText(text);
+  if(text) {
+    kanburiTimer = setTimeout(() => {
+      mascot.dataset.face = "";
+      speech.textContent = "";
+    }, reaction.remaining_ms);
+  }
 }
 
 function showPassAnimation(phys) {
@@ -20379,6 +20527,7 @@ async function refreshFromState(confirmedState = null){
   isGameStarted = state.is_started === true;
 
   renderBoard(state);
+  syncKanburi(state);
   syncLiveBoardStamps(state.board_stamps);
   playNewPieceSoundsAfterBoardRender(state, currentLogCount);
   syncRoundStartBanner(state);
