@@ -98,3 +98,85 @@ def test_reach_and_finish_override_active_speech(table, actor, reach, win):
     table["state"].finished = True
     room._kanburi_react(table, actor, "attack", "2")
     assert table["kanburi_reaction"][0] == win
+
+
+def test_partner_echo_overrides_receive(table):
+    invite()
+    table["board"]["C"]["attack"][0] = "4"
+    table["state"].hands["A"] = list("11233445")
+    effects = room._apply_recorded_room_action(table, "A", ("attack_after_block", "1", "4"))
+    assert "kakarigotae" in effects
+    assert table["kanburi_reaction"][0] == "echo"
+
+
+@pytest.mark.parametrize("actor,attacks,expected", [
+    ("B", "222", "three_lances"), ("D", "322", "danger"),
+    ("C", "222", "reach"), ("A", "222", "partner_reach"),
+])
+def test_three_enemy_lance_attacks(table, actor, attacks, expected):
+    invite()
+    table["board"][actor]["attack"] = [*attacks, None]
+    room._kanburi_react(table, actor, "attack", attacks[-1])
+    assert table["kanburi_reaction"][0] == expected
+
+
+@pytest.mark.parametrize("first,second", [("8", "9"), ("9", "8")])
+@pytest.mark.parametrize("hidden", [True, False])
+def test_both_royals_must_be_public(table, first, second, hidden):
+    invite()
+    table.pop("kanburi_reaction")
+    table["board"]["B"]["receive"][0] = first
+    table["board"]["B"]["receive_hidden"][0] = hidden
+    table["board"]["D"]["receive"][0] = second
+    room._kanburi_react(table, "D", "receive", None)
+    assert (table["kanburi_reaction"][0] == "both_royals") is not hidden
+    table["kanburi_reaction"] = ("expired", 0)
+    table["board"]["D"]["attack"][0] = "3"
+    room._kanburi_react(table, "D", "attack", "3")
+    assert table["kanburi_reaction"][0] != "both_royals"
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_partner_lap_after_last_pass_only(table, automatic):
+    invite()
+    own = list("11234589")
+    rest = list((Counter(room.PIECE_TOTALS) - Counter(own)).elements())
+    hands = {"A": own, **{s: rest[i::3] for i, s in enumerate("BCD")}}
+    table.update(state=GoitaState(hands, dealer="A"), init_hands=hands, is_started=True)
+    opening = ("attack_after_block", "1", "9" if automatic else "3")
+    room._apply_recorded_room_action(table, "A", opening)
+    if automatic:
+        room._advance_public_one_lap(table, table["state"], "A", opening)
+    else:
+        for actor in "BCD":
+            assert table["kanburi_reaction"][0] != "partner_lap"
+            room._apply_recorded_room_action(table, actor, ("pass", None, None))
+    assert table["kanburi_reaction"][0] == "partner_lap"
+    assert len(table["kifu_moves"]) == 4
+
+
+@pytest.mark.parametrize("pair,expected", [("55", "double_loss"), ("89", "double_loss"), ("15", "loss")])
+def test_enemy_double_finish(table, pair, expected):
+    invite()
+    table["state"].turn = "B"
+    table["state"].hands["B"] = list(pair)
+    table["board"]["B"]["attack"] = ["1", "3", "4", None]
+    room._apply_recorded_room_action(table, "B", ("attack_after_block", *pair))
+    assert table["kanburi_reaction"][0] == expected
+
+
+@pytest.mark.parametrize("auto_start", [True, False])
+@pytest.mark.parametrize("seat,ac,bd,expected", [
+    ("C", 20, 120, True), ("D", 20, 120, False),
+    ("D", 140, 20, True), ("C", 20, 110, False),
+])
+def test_comeback_at_round_start(table, seat, ac, bd, expected, auto_start):
+    invite(seat)
+    table.update(total_team_score={"AC": ac, "BD": bd}, is_started=True)
+    asyncio.run(room.reset_game(room.MAIN_GID, requester="A", client_id="host",
+                                keep_score=True, auto_start=auto_start))
+    fresh = room.GAMES[room.MAIN_GID]
+    if not auto_start:
+        assert "kanburi_reaction" not in fresh
+        asyncio.run(room.start_game(room.MAIN_GID, "A", "host"))
+    assert (fresh.get("kanburi_reaction", ("",))[0] == "comeback") is expected

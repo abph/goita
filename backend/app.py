@@ -25,7 +25,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Dict, List, Optional, Tuple, Set, Literal
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Set, Literal
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Body, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -1754,33 +1754,78 @@ def _kanburi_say(game: Dict[str, Any], cue: str) -> None:
     game["kanburi_reaction"] = (cue, time.monotonic() + 3.0)
 
 
-def _kanburi_react(game: Dict[str, Any], player: str, action_type: str, attack: Optional[str]) -> None:
-    """Only react to public placements. Never inspect hands or the face-down piece."""
+def _kanburi_round_start(game: Dict[str, Any]) -> None:
     seat = game.get("kanburi_seat")
-    if not seat or action_type == "pass":
+    if not seat:
         return
+    scores = game["total_team_score"]
+    own, enemy = ("AC", "BD") if seat in ("A", "C") else ("BD", "AC")
+    if scores[enemy] - scores[own] >= 100 and scores[enemy] < 150:
+        _kanburi_say(game, "comeback")
+
+
+def _other_royal_visible(board: Dict[str, Any], placed: str) -> bool:
+    other = "9" if placed == "8" else "8"
+    return any(
+        other in row["attack"] or any(
+            not hidden and piece == other
+            for piece, hidden in zip(row["receive"], row["receive_hidden"])
+        )
+        for row in board.values()
+    )
+
+
+def _kanburi_react(
+    game: Dict[str, Any], player: str, action_type: str, attack: Optional[str],
+    effects: Sequence[str] = (),
+) -> None:
+    """Only react to public placements and completed laps, never private hands."""
+    seat = game.get("kanburi_seat")
+    if not seat:
+        return
+    state = game["state"]
     partner = PARTNER_SEAT[seat]
     own = player == seat
     ally = player == partner
-    attacks = [piece for piece in game["board"][player]["attack"] if piece]
+    board = game["board"]
+    attacks = [piece for piece in board[player]["attack"] if piece]
     previous, until = game.get("kanburi_reaction", ("", 0))
-    if game["state"].finished:
-        cue = "win" if own else "partner_win" if ally else "loss"
+    now = time.monotonic()
+    placed = attack
+    if action_type == "receive":
+        row = board[player]
+        index = len(attacks)
+        if not row["receive_hidden"][index]:
+            placed = row["receive"][index]
+
+    if action_type == "pass":
+        if state.phase != "attack" or state.turn != partner or state.attacker != partner:
+            return
+        # Automatic passes can arrive in the same update as the attack.
+        if now < until and previous in ("echo", "both_royals"):
+            return
+        cue = "partner_lap"
+    elif state.finished:
+        if not (own or ally) and ("baizuke" in effects or "damadama_agari" in effects):
+            cue = "double_loss"
+        else:
+            cue = "win" if own else "partner_win" if ally else "loss"
+    elif ally and "kakarigotae" in effects:
+        cue = "echo"
+    elif not (own or ally) and attack == "2" and attacks == ["2", "2", "2"]:
+        cue = "three_lances"
+    elif placed in ("8", "9") and _other_royal_visible(board, placed):
+        cue = "both_royals"
     elif attack and len(attacks) == 3:
         cue = "reach" if own else "partner_reach" if ally else "danger"
-    elif time.monotonic() < until:
+    elif now < until:
         return
+    elif placed in ("8", "9"):
+        cue = "gyoku" if placed == "8" else "royal"
     elif action_type == "receive":
-        row = game["board"][player]
-        index = len(attacks)
-        if not row["receive_hidden"][index] and row["receive"][index] in ("8", "9"):
-            cue = "gyoku" if row["receive"][index] == "8" else "royal"
-        elif own or ally:
-            cue = "receive" if own else "nice"
-        else:
+        if not (own or ally):
             return
-    elif attack in ("8", "9"):
-        cue = "gyoku" if attack == "8" else "royal"
+        cue = "receive" if own else "nice"
     elif attack == "1" and (own or ally):
         cue = "pawn"
     elif len(attacks) == 2 and attacks[0] == attack:
@@ -1793,7 +1838,7 @@ def _kanburi_react(game: Dict[str, Any], player: str, action_type: str, attack: 
         cue = "watch"
     else:
         return
-    if cue != previous or time.monotonic() - until >= 5:
+    if cue != previous or now - until >= 5:
         _kanburi_say(game, cue)
 
 
@@ -3763,6 +3808,7 @@ def _record_public_action(
     game: Dict[str, Any],
     player: str,
     action: Tuple[str, Optional[str], Optional[str]],
+    effects: Sequence[str] = (),
 ) -> None:
     kifu_timing.record(game)
     action_type, _, _ = action
@@ -3779,7 +3825,7 @@ def _record_public_action(
         "type": action_type,
         "at_ms": int(time.time() * 1000),
     }
-    _kanburi_react(game, player, action_type, action[2])
+    _kanburi_react(game, player, action_type, action[2], effects)
     vrc_solo_playback.record(game, player, action)
 
 
@@ -4462,6 +4508,8 @@ def _create_tutorial_game(
 
 def _preserve_match_progress(new_game: dict, old_game: dict) -> None:
     new_game["total_team_score"] = copy.deepcopy(old_game.get("total_team_score", {"AC": 0, "BD": 0}))
+    if new_game.get("is_started"):
+        _kanburi_round_start(new_game)
     try:
         old_round = int(old_game.get("round_count", 1))
     except (TypeError, ValueError):
@@ -5218,7 +5266,7 @@ def _create_practice_replay_game(
             _update_board_snapshot(
                 replay["board"], actor, action, hidden_receive=hidden_receive
             )
-            _record_public_action(replay, actor, action)
+            _record_public_action(replay, actor, action, effects)
             replay["log"].append(
                 _format_action(actor, action) + (" (hidden)" if hidden_receive else "")
             )
@@ -5226,6 +5274,7 @@ def _create_practice_replay_game(
             _notify_game_public_action(replay, actor, action)
     if replay["state"].finished:
         raise HTTPException(status_code=409, detail="The selected practice scene is unavailable.")
+    replay.pop("kanburi_reaction", None)
     # The reconstructed prefix did not happen now; never invent its timings.
     kifu_timing.reset(replay)
     kifu_timing.begin(replay)
@@ -6635,7 +6684,7 @@ def _apply_agent_turn(
         agent_action,
         hidden_receive=hidden_receive,
     )
-    _record_public_action(game, player, agent_action)
+    _record_public_action(game, player, agent_action, effects)
 
     log_str = _format_action(player, agent_action) + (" (hidden)" if hidden_receive else "")
     for ef in effects:
@@ -7821,7 +7870,7 @@ def _apply_recorded_room_action(
     if _visible_receive_for_score_effect(action, effects):
         hidden_receive = False
     _update_board_snapshot(board, player, action, hidden_receive=hidden_receive)
-    _record_public_action(game, player, action)
+    _record_public_action(game, player, action, effects)
 
     log_str = _format_action(player, action) + (" (hidden)" if hidden_receive else "")
     for effect in effects:
@@ -10043,6 +10092,7 @@ async def start_game(game_id: str, requester: str = "W", client_id: str = ""):
     
     game["shared_kifu"] = None
     game["is_started"] = True
+    _kanburi_round_start(game)
     kifu_timing.begin(game)
     dealer = game.get("dealer", "A")
     game["log"].append(f"Game start. dealer={dealer}")
@@ -12255,7 +12305,7 @@ async def _step_unlocked(game_id: str, req: StepRequest, member_token: str = "")
     if _visible_receive_for_score_effect(action, effects):
         hidden_receive = False
     _update_board_snapshot(board, player, action, hidden_receive=hidden_receive)
-    _record_public_action(game, player, action)
+    _record_public_action(game, player, action, effects)
     
     log_str = _format_action(player, action) + (" (hidden)" if hidden_receive else "")
     for ef in effects:
