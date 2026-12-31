@@ -81,7 +81,7 @@ from backend.research_kifu_store import (
 )
 from backend.frequent_deal import is_frequent_deal
 from backend.member_achievements import TITLES as ACHIEVEMENT_TITLES, round_items as achievement_round_items
-from backend import vrc_solo_playback, vrc_solo_players, kifu_timing
+from backend import vrc_solo_playback, vrc_solo_players, kifu_timing, kanburi
 from backend.vrc_solo_chat import VrcSoloChat
 from backend.balanced_deal import is_balanced_rank_deal, is_wardna_balanced_deal
 from backend.analytics_store import AnalyticsStore, resolve_analytics_path
@@ -1747,11 +1747,12 @@ def _store_ai_seats(game: Dict[str, Any], seats: Set[str]) -> None:
 def _clear_kanburi(game: Dict[str, Any]) -> None:
     game.pop("kanburi_seat", None)
     game.pop("kanburi_reaction", None)
+    game.pop("kanburi_thinking", None)
 
 
 def _kanburi_say(game: Dict[str, Any], cue: str) -> None:
-    # One short-lived cue for the whole table. Never append it to chat or kifu.
-    game["kanburi_reaction"] = (cue, time.monotonic() + 3.0)
+    # Roll once per event, never when a player or spectator fetches the state.
+    game["kanburi_reaction"] = (cue, time.monotonic() + 3.0, kanburi.choose(cue))
 
 
 def _kanburi_round_start(game: Dict[str, Any]) -> None:
@@ -1761,84 +1762,51 @@ def _kanburi_round_start(game: Dict[str, Any]) -> None:
     scores = game["total_team_score"]
     own, enemy = ("AC", "BD") if seat in ("A", "C") else ("BD", "AC")
     if scores[enemy] - scores[own] >= 100 and scores[enemy] < 150:
+        game["kanburi_trailed_team"] = own
         _kanburi_say(game, "comeback")
-
-
-def _other_royal_visible(board: Dict[str, Any], placed: str) -> bool:
-    other = "9" if placed == "8" else "8"
-    return any(
-        other in row["attack"] or any(
-            not hidden and piece == other
-            for piece, hidden in zip(row["receive"], row["receive_hidden"])
-        )
-        for row in board.values()
-    )
+    elif scores[own] == scores[enemy] == 140:
+        _kanburi_say(game, "decider")
+    elif scores[own] == scores[enemy] == 0 and game.get("kanburi_reaction", ("", 0))[1] <= time.monotonic():
+        _kanburi_say(game, "start")
 
 
 def _kanburi_react(
     game: Dict[str, Any], player: str, action_type: str, attack: Optional[str],
     effects: Sequence[str] = (),
 ) -> None:
-    """Only react to public placements and completed laps, never private hands."""
     seat = game.get("kanburi_seat")
     if not seat:
         return
     state = game["state"]
     partner = PARTNER_SEAT[seat]
-    own = player == seat
-    ally = player == partner
-    board = game["board"]
-    attacks = [piece for piece in board[player]["attack"] if piece]
-    previous, until = game.get("kanburi_reaction", ("", 0))
+    previous, until = game.get("kanburi_reaction", ("", 0))[:2]
     now = time.monotonic()
-    placed = attack
-    if action_type == "receive":
-        row = board[player]
-        index = len(attacks)
-        if not row["receive_hidden"][index]:
-            placed = row["receive"][index]
-
     if action_type == "pass":
-        if state.phase != "attack" or state.turn != partner or state.attacker != partner:
+        if state.phase != "attack" or state.turn != state.attacker:
             return
-        # Automatic passes can arrive in the same update as the attack.
-        if now < until and previous in ("echo", "both_royals"):
+        # A guaranteed lap can finish in the very same update as the placement.
+        if now < until and previous in (
+            "echo", "both_royals", "enemy_royals", "last_pawn", "three_lances",
+            "partner_pawn_three", "enemy_pawn_three", "all_reach", "team_reach",
+            "enemy_pair_reach", "pawn_return", "pawn_team", "partner_pawn_two",
+        ):
             return
-        cue = "partner_lap"
-    elif state.finished:
-        if not (own or ally) and ("baizuke" in effects or "damadama_agari" in effects):
-            cue = "double_loss"
-        else:
-            cue = "win" if own else "partner_win" if ally else "loss"
-    elif ally and "kakarigotae" in effects:
-        cue = "echo"
-    elif not (own or ally) and attack == "2" and attacks == ["2", "2", "2"]:
-        cue = "three_lances"
-    elif placed in ("8", "9") and _other_royal_visible(board, placed):
-        cue = "both_royals"
-    elif attack and len(attacks) == 3:
-        cue = "reach" if own else "partner_reach" if ally else "danger"
-    elif now < until:
-        return
-    elif placed in ("8", "9"):
-        cue = "gyoku" if placed == "8" else "royal"
-    elif action_type == "receive":
-        if not (own or ally):
-            return
-        cue = "receive" if own else "nice"
-    elif attack == "1" and (own or ally):
-        cue = "pawn"
-    elif len(attacks) == 2 and attacks[0] == attack:
-        cue = "repeat"
-    elif own:
-        cue = "attack"
-    elif ally:
-        cue = "cheer"
-    elif len(attacks) == 1:
-        cue = "watch"
+        cue = kanburi.lap_cue(game["board"], seat, partner, state.attacker)
     else:
-        return
-    if cue != previous or now - until >= 5:
+        # Only the attacker ID is needed. Skip passes and the separate receive step.
+        source = None
+        if action_type in ("receive", "attack"):
+            source = next((ALL_SEATS[int(row[0])] for row in reversed(game["kifu_moves"])
+                           if row[2]), None)
+        if state.finished:
+            cue = kanburi.finish_cue(
+                game, seat, partner, player, attack, effects, _round_finish_score(attack, effects), source,
+            )
+        else:
+            cue = kanburi.placement_cue(
+                game["board"], seat, partner, player, action_type, attack, effects, source, now < until,
+            )
+    if cue and (cue != previous or now - until >= 5):
         _kanburi_say(game, cue)
 
 
@@ -2804,6 +2772,11 @@ def _arm_turn_timeout(game_id: str) -> None:
     if not game:
         return
     token, deadline, turn = _reset_turn_deadline(game)
+    if (game.get("kanburi_seat") and game.get("is_started") and not game["state"].finished
+            and game["state"].turn == game["kanburi_seat"] and not game.get("public_lap_finish_at")):
+        move = len(game["kifu_moves"])
+        if game.get("kanburi_thinking", (-1,))[0] != move:
+            game["kanburi_thinking"] = (move, kanburi.choose("thinking"))
     finish_at = game.get("public_lap_finish_at")
     if finish_at is not None:
         TURN_TIMEOUT_TASKS[game_id] = asyncio.create_task(
@@ -4359,14 +4332,18 @@ def _state_public_view(
         and game_obj.get("last_completed_kifu_round_id") == game_obj.get("member_kifu_round_id")
     )
     payload["ai_seats"] = sorted(ai_seats)
-    kanburi = game_obj.get("kanburi_seat")
-    if kanburi in ai_seats:
-        payload["kanburi_seat"] = kanburi
-        payload["player_names"] = {**player_names, kanburi: "寒ブリくん"}
-        cue, until = game_obj.get("kanburi_reaction", ("", 0))
-        remaining_ms = int((until - time.monotonic()) * 1000)
-        if remaining_ms > 0:
-            payload["kanburi_reaction"] = {"cue": cue, "remaining_ms": remaining_ms}
+    mascot = game_obj.get("kanburi_seat")
+    if mascot in ai_seats:
+        payload["kanburi_seat"] = mascot
+        payload["player_names"] = {**player_names, mascot: "寒ブリくん"}
+        thinking = game_obj.get("kanburi_thinking")
+        if thinking and state.turn == mascot and not state.finished and thinking[0] == len(game_obj["kifu_moves"]):
+            payload["kanburi_thinking"] = thinking[1]
+        event = game_obj.get("kanburi_reaction")
+        if event:
+            remaining_ms = int((event[1] - time.monotonic()) * 1000)
+            if remaining_ms > 0:
+                payload["kanburi_reaction"] = kanburi.public_reaction(event, remaining_ms)
     if game_obj.get("vrc_solo_room"):
         payload["vrc_web"] = VRC_WEB.public(game_obj, client_id)
     return payload
@@ -4508,8 +4485,8 @@ def _create_tutorial_game(
 
 def _preserve_match_progress(new_game: dict, old_game: dict) -> None:
     new_game["total_team_score"] = copy.deepcopy(old_game.get("total_team_score", {"AC": 0, "BD": 0}))
-    if new_game.get("is_started"):
-        _kanburi_round_start(new_game)
+    if old_game.get("kanburi_trailed_team"):
+        new_game["kanburi_trailed_team"] = old_game["kanburi_trailed_team"]
     try:
         old_round = int(old_game.get("round_count", 1))
     except (TypeError, ValueError):
@@ -5434,7 +5411,7 @@ def _record_game_achievements(game):
         _grant_room_achievement(game, client, ["spectate_round"])
 
 
-def _round_finish_score(attack: Optional[str], effects: List[str]) -> int:
+def _round_finish_score(attack: Optional[str], effects: Sequence[str]) -> int:
     multiplier = 2 if "baizuke" in effects or "damadama_agari" in effects else 1
     return PIECE_POINTS.get(str(attack), 0) * multiplier
 
@@ -10667,6 +10644,8 @@ async def reset_game(
     
     if keep_score:
         _preserve_match_progress(new_game, old_game)
+    if auto_start:
+        _kanburi_round_start(new_game)
     
     new_game.update({key: value for key, value in old_game.items() if key.startswith("score_")})
     GAMES[game_id] = new_game
@@ -10875,6 +10854,8 @@ async def reset_game_config(game_id: str, body: ResetConfigBody):
         new_game.update({key: value for key, value in old_game.items() if key.startswith("score_")})
         GAMES[game_id] = new_game
 
+    if body.auto_start:
+        _kanburi_round_start(new_game)
     _arm_turn_timeout(game_id)
     await manager.broadcast_update(game_id)
     await manager.broadcast_update("lobby")

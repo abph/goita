@@ -514,6 +514,11 @@
       overflow-wrap: anywhere;
       box-shadow: 0 2px 4px #35231626;
     }
+    .kanburi-speech.is-long {
+      padding: 2%;
+      font-size: clamp(9px, 11.5cqi, 14px);
+      line-height: 1.06;
+    }
     .kanburi-speech::after {
       content: "";
       position: absolute;
@@ -7808,8 +7813,8 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=kanburi2"></script>
-<script src="/static/i18n.js?v=kanburi2"></script>
+<script src="/static/i18n-en.js?v=kanburi3"></script>
+<script src="/static/i18n.js?v=kanburi3"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -11047,6 +11052,16 @@ function setAiThinking(active, seat = "") {
     aiThinkingSeat = active && seat ? seat : null;
     if (latestState) {
         renderBoard(latestState);
+        const mascot = document.querySelector("#liveBoardSlotEffects .kanburi");
+        if (active && seat === latestState.kanburi_seat && latestState.kanburi_thinking
+            && mascot && !mascot.dataset.face) {
+            syncKanburi({...latestState, kanburi_reaction: {
+                text: latestState.kanburi_thinking, face: "thinking", remaining_ms: 3000,
+            }});
+            mascot.dataset.thinking = "true";
+        } else if (!active && mascot?.dataset.thinking) {
+            syncKanburi({...latestState, kanburi_reaction: null});
+        }
     }
 }
 
@@ -19794,30 +19809,6 @@ function activeBoardSlotEffects() {
   return effects;
 }
 
-const KANBURI_REACTIONS = {
-  hello: ["smile", "よろしくね！"],
-  win: ["happy", "やった！"],
-  partner_win: ["happy", "さすが相方！"],
-  loss: ["sorry", "参りました！"],
-  reach: ["smile", "リーチ！"],
-  partner_reach: ["nice", "あと一歩！"],
-  danger: ["surprised", "敵がリーチ！"],
-  receive: ["nice", "受けたよ！"],
-  nice: ["nice", "ナイス！"],
-  royal: ["surprised", "王が出た！"],
-  gyoku: ["surprised", "玉が出た！"],
-  pawn: ["smile", "し攻めだ！"],
-  repeat: ["surprised", "もう一枚！？"],
-  attack: ["happy", "いくよ！"],
-  cheer: ["nice", "いいぞ相方！"],
-  watch: ["thinking", "ふむふむ…"],
-  echo: ["happy", "気が合うねぇ！"],
-  three_lances: ["surprised", "香ばっかりだ！"],
-  both_royals: ["thinking", "王も玉もなくなったね"],
-  partner_lap: ["nice", "もう一回いこう！"],
-  double_loss: ["sorry", "そんなぁ～！"],
-  comeback: ["smile", "まだまだこれから！"],
-};
 let kanburiTimer = null;
 
 function syncKanburi(state) {
@@ -19837,12 +19828,14 @@ function syncKanburi(state) {
     mascot.innerHTML = '<div class="kanburi-face"></div><div class="kanburi-speech"></div>';
     layer.appendChild(mascot);
   }
+  delete mascot.dataset.thinking;
   mascot.dataset.phys = getSeatToPhys()[seat];
   const speech = mascot.querySelector(".kanburi-speech");
   const reaction = state.kanburi_reaction;
-  const [face, text] = KANBURI_REACTIONS[reaction?.cue] || ["", ""];
-  mascot.dataset.face = face;
-  speech.textContent = uiText(text);
+  const text = uiText(reaction?.text || "");
+  mascot.dataset.face = reaction?.face || "";
+  speech.textContent = text;
+  speech.classList.toggle("is-long", text.length > 10);
   if(text) {
     kanburiTimer = setTimeout(() => {
       mascot.dataset.face = "";
