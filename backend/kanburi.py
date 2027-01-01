@@ -1,4 +1,4 @@
-"""Shared, text-only Kanburi reactions. The dice are independent of deals and AI search."""
+"""Shared Kanburi reactions. The dice are independent of deals and AI search."""
 
 import secrets
 
@@ -260,8 +260,10 @@ def choose(cue: str) -> str:
 
 
 def public_reaction(event, remaining_ms: int) -> dict:
-    cue, _, text = event
-    return {"cue": cue, "face": LINES[cue][0], "text": text, "remaining_ms": remaining_ms}
+    cue, expires, text = event
+    # The deadline stays fixed while remaining_ms changes on every refresh.
+    return {"id": round(expires * 1_000_000), "cue": cue, "face": LINES[cue][0],
+            "text": text, "remaining_ms": remaining_ms}
 
 
 def finish_cue(game, seat, partner, player, attack, effects, points, source):

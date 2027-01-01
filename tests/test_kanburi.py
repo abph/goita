@@ -206,6 +206,28 @@ def test_draw_once_per_utterance_for_every_viewer(table, monkeypatch):
     assert not table["chat_messages"] and not table["kifu_moves"]
 
 
+def test_same_voice_line_gets_a_new_id_only_when_spoken_again():
+    event = ("hello", 123.75, "寒ブリ、参上！")
+    first = room.kanburi.public_reaction(event, 3000)
+    refresh = room.kanburi.public_reaction(event, 1800)
+    later = room.kanburi.public_reaction(("hello", 140.5, event[2]), 3000)
+    assert first["id"] == refresh["id"] != later["id"]
+
+
+def test_kanburi_voice_files_match_existing_lines():
+    import re
+    from pathlib import Path
+
+    frontend = Path(__file__).resolve().parents[1] / "frontend"
+    script = (frontend / "kanburiVoice.js").read_text(encoding="utf-8")
+    entries = re.findall(r'\["([^"]+)", "([a-z-]+)"\]', script)
+    lines = {line for _, pool in room.kanburi.LINES.values() for _, line in pool}
+    audio = frontend / "sounds" / "kanburi"
+    assert len(entries) == len(dict(entries)) >= 19
+    assert {line for line, _ in entries} <= lines
+    assert {name for _, name in entries} == {file.stem for file in audio.glob("*.mp3")}
+
+
 def test_only_tenth_exposed_pawn_gets_sold_out_reaction(table):
     invite()
     for seat in "ABCD":

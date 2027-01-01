@@ -6731,6 +6731,16 @@
             <div class="settings-row">
               <label><input type="checkbox" id="lobbyCheckEnableCVoice" style="width:auto;"> Cの声を有効にする</label>
             </div>
+            <div class="settings-row">
+              <label><input type="checkbox" id="lobbyCheckEnableKanburiVoice" style="width:auto;"> 寒ブリくんの声を有効にする（日本語・試作）</label>
+              <label for="lobbyKanburiVoiceVolume">寒ブリくんの音量</label>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <input type="range" id="lobbyKanburiVoiceVolume" min="0" max="100" step="5" value="70" style="min-width:0;flex:1;" oninput="this.nextElementSibling.value=this.value+'%'">
+                <output for="lobbyKanburiVoiceVolume" style="min-width:3em;">70%</output>
+                <button type="button" onclick="goitaKanburiVoice.preview(document.getElementById('lobbyKanburiVoiceVolume').value)">試聴</button>
+              </div>
+              <p class="settings-help-text">一部のセリフに音声が付きます。</p>
+            </div>
           </div>
         </details>
         <details id="lobbyDataSharingSettingsDetails" class="settings-disclosure">
@@ -6912,6 +6922,16 @@
           </div>
           <div class="settings-row">
             <label><input type="checkbox" id="checkEnableCVoice" style="width:auto;"> Cの声を有効にする</label>
+          </div>
+          <div class="settings-row">
+            <label><input type="checkbox" id="checkEnableKanburiVoice" style="width:auto;"> 寒ブリくんの声を有効にする（日本語・試作）</label>
+            <label for="kanburiVoiceVolume">寒ブリくんの音量</label>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <input type="range" id="kanburiVoiceVolume" min="0" max="100" step="5" value="70" style="min-width:0;flex:1;" oninput="this.nextElementSibling.value=this.value+'%'">
+              <output for="kanburiVoiceVolume" style="min-width:3em;">70%</output>
+              <button type="button" onclick="goitaKanburiVoice.preview(document.getElementById('kanburiVoiceVolume').value)">試聴</button>
+            </div>
+            <p class="settings-help-text">一部のセリフに音声が付きます。</p>
           </div>
         </div>
       </details>
@@ -7813,8 +7833,9 @@
 <script src="/static/score-rooms.js?v=20261211guest"></script>
 <script src="/static/kifu-files.js?v=20261126a"></script>
 <script src="/static/trace-results.js?v=20261211guest"></script>
-<script src="/static/i18n-en.js?v=kanburi3"></script>
-<script src="/static/i18n.js?v=kanburi3"></script>
+<script src="/static/kanburiVoice.js?v=1"></script>
+<script src="/static/i18n-en.js?v=kanburi4"></script>
+<script src="/static/i18n.js?v=kanburi4"></script>
 <script src="/static/tutorialAnimals.js?v=20261120piecenames"></script>
 <script src="/static/dailyMove.js?v=20260731b"></script>
 <script src="/static/lobbyWhisper.js?v=20260905g"></script>
@@ -9858,6 +9879,8 @@ function loadPersonalSettings() {
                 ? saved.pieceSound
                 : "notanomori",
             enableCVoice: saved.enableCVoice === true,
+            enableKanburiVoice: saved.enableKanburiVoice === true,
+            kanburiVoiceVolume: goitaKanburiVoice.volume(saved.kanburiVoiceVolume),
             enableAnalytics: saved.enableAnalytics !== false,
             enableBeginnerSupport: saved.enableBeginnerSupport === true,
             autoPassWhenUnable: saved.autoPassWhenUnable === true,
@@ -9890,6 +9913,8 @@ function loadPersonalSettings() {
             enableSoundEffects: true,
             pieceSound: "notanomori",
             enableCVoice: false,
+            enableKanburiVoice: false,
+            kanburiVoiceVolume: 70,
             enableAnalytics: true,
             enableBeginnerSupport: false,
             autoPassWhenUnable: false,
@@ -10061,6 +10086,10 @@ function syncLobbyPersonalSettingsControls() {
     document.getElementById("lobbyCheckEnableSoundEffects").checked = personalSettings.enableSoundEffects !== false;
     document.getElementById("lobbyPieceSoundChoice").value = personalSettings.pieceSound || "notanomori";
     document.getElementById("lobbyCheckEnableCVoice").checked = personalSettings.enableCVoice === true;
+    document.getElementById("lobbyCheckEnableKanburiVoice").checked = personalSettings.enableKanburiVoice === true;
+    const voiceLevel = document.getElementById("lobbyKanburiVoiceVolume");
+    voiceLevel.value = personalSettings.kanburiVoiceVolume;
+    voiceLevel.nextElementSibling.value = voiceLevel.value + "%";
     document.getElementById("lobbyCheckEnableAnalytics").checked = personalSettings.enableAnalytics !== false;
     document.getElementById("lobbyCheckEnableBeginnerSupport").checked = personalSettings.enableBeginnerSupport === true;
     document.getElementById("lobbyCheckAutoPassWhenUnable").checked = personalSettings.autoPassWhenUnable === true;
@@ -10221,6 +10250,8 @@ function saveLobbyPersonalSettings() {
         enableSoundEffects: document.getElementById("lobbyCheckEnableSoundEffects").checked,
         pieceSound: document.getElementById("lobbyPieceSoundChoice").value === "standard" ? "standard" : "notanomori",
         enableCVoice: document.getElementById("lobbyCheckEnableCVoice").checked,
+        enableKanburiVoice: document.getElementById("lobbyCheckEnableKanburiVoice").checked,
+        kanburiVoiceVolume: document.getElementById("lobbyKanburiVoiceVolume").valueAsNumber,
         enableAnalytics: document.getElementById("lobbyCheckEnableAnalytics").checked,
         enableBeginnerSupport: document.getElementById("lobbyCheckEnableBeginnerSupport").checked,
         autoPassWhenUnable: document.getElementById("lobbyCheckAutoPassWhenUnable").checked,
@@ -10231,6 +10262,7 @@ function saveLobbyPersonalSettings() {
         boardViewMode: normalizeBoardViewMode(document.getElementById("lobbyBoardViewMode").value),
     };
     prepareForcedCycleAudio();
+    goitaKanburiVoice.apply(personalSettings);
     cancelAutomaticPass();
     syncAutomaticPass();
     applyPersonalSettingsAppearance();
@@ -10677,6 +10709,7 @@ const gameAudioBaseVolumes = new Map([
 
 function setVoiceChatDucking(active) {
     const multiplier = active ? 0.32 : 1;
+    goitaKanburiVoice.setDucking(multiplier);
     gameAudioBaseVolumes.forEach((baseVolume, audio) => {
         audio.volume = baseVolume * multiplier;
     });
@@ -10784,6 +10817,7 @@ function toggleVoiceChatMute() {
 
 function unlockAudio(){
     audioUnlocked = true;
+    if (personalSettings.enableKanburiVoice) goitaKanburiVoice.unlock();
     prepareForcedCycleAudio();
 }
 
@@ -13351,6 +13385,10 @@ function syncPersonalSettingsControls() {
     document.getElementById("checkEnableSoundEffects").checked = personalSettings.enableSoundEffects !== false;
     document.getElementById("pieceSoundChoice").value = personalSettings.pieceSound || "notanomori";
     document.getElementById("checkEnableCVoice").checked = personalSettings.enableCVoice === true;
+    document.getElementById("checkEnableKanburiVoice").checked = personalSettings.enableKanburiVoice === true;
+    const voiceLevel = document.getElementById("kanburiVoiceVolume");
+    voiceLevel.value = personalSettings.kanburiVoiceVolume;
+    voiceLevel.nextElementSibling.value = voiceLevel.value + "%";
     document.getElementById("checkEnableAnalytics").checked = personalSettings.enableAnalytics !== false;
     document.getElementById("checkEnableBeginnerSupport").checked = personalSettings.enableBeginnerSupport === true;
     document.getElementById("checkAutoPassWhenUnable").checked = personalSettings.autoPassWhenUnable === true;
@@ -13707,6 +13745,8 @@ async function savePersonalSettings() {
         enableSoundEffects: document.getElementById("checkEnableSoundEffects").checked,
         pieceSound: document.getElementById("pieceSoundChoice").value === "standard" ? "standard" : "notanomori",
         enableCVoice: document.getElementById("checkEnableCVoice").checked,
+        enableKanburiVoice: document.getElementById("checkEnableKanburiVoice").checked,
+        kanburiVoiceVolume: document.getElementById("kanburiVoiceVolume").valueAsNumber,
         enableAnalytics: document.getElementById("checkEnableAnalytics").checked,
         enableBeginnerSupport: document.getElementById("checkEnableBeginnerSupport").checked,
         autoPassWhenUnable: document.getElementById("checkAutoPassWhenUnable").checked,
@@ -13717,6 +13757,7 @@ async function savePersonalSettings() {
         boardViewMode: normalizeBoardViewMode(document.getElementById("boardViewMode").value),
     };
     prepareForcedCycleAudio();
+    goitaKanburiVoice.apply(personalSettings);
     cancelAutomaticPass();
     syncAutomaticPass();
     latestBeginnerRecommendation = null;
@@ -19818,6 +19859,7 @@ function syncKanburi(state) {
   let mascot = layer.querySelector(".kanburi");
   const seat = state.kanburi_seat;
   if(!seat || !seatIsAi(state, seat)) {
+    if (mascot) goitaKanburiVoice.stop();
     mascot?.remove();
     return;
   }
@@ -19832,6 +19874,7 @@ function syncKanburi(state) {
   mascot.dataset.phys = getSeatToPhys()[seat];
   const speech = mascot.querySelector(".kanburi-speech");
   const reaction = state.kanburi_reaction;
+  goitaKanburiVoice.sync(reaction, personalSettings);
   const text = uiText(reaction?.text || "");
   mascot.dataset.face = reaction?.face || "";
   speech.textContent = text;
@@ -19950,6 +19993,7 @@ function syncLiveBoardStamps(events) {
 }
 
 function resetLiveBoardFeedback() {
+  goitaKanburiVoice.stop();
   clearCenterBoardStamp();
   liveBoardStampIds.clear();
   document.getElementById("liveBoardSlotEffects")?.replaceChildren();
